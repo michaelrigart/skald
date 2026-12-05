@@ -49,9 +49,10 @@ Record any decision taken during the run here, before code is built on it.
 
 **Depends on:** none
 
-- [ ] **Step 1: Time the suite on the start point.** Before any change to the suite, at `dbb53e3`:
+- [x] **Step 1: Time the suite on the start point.** Before any change to the suite, at `dbb53e3`:
   Run: `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer /usr/bin/time -p scripts/tests/test-release-dry-run`
   Expected: `<n> of <n> cases passed`, exit 0. Keep the result line and the `real` time for the pull request.
+  Result: `471 of 471 cases passed`, `real 474.81` seconds, exit 0.
 
 ### Task 2: One real build in the release dry-run suite
 
@@ -80,7 +81,7 @@ Record any decision taken during the run here, before code is built on it.
 
 ## Final verification (on the last commit)
 
-- `git -C <muninn> fetch -q origin`, then `git -C <muninn> log 8c48a0c..origin/test/launch-recovery-probe -- scripts/tests/test-release-dry-run`: any later commit is ported the same way, before the pre-merge review.
+- `git -C <muninn> fetch -q origin`, then `git -C <muninn> log 8c48a0c..origin/test/launch-recovery-probe -- scripts/tests/test-release-dry-run` and the same over `origin/main` (once Muninn's PR #9 merges its branch may be gone): any later commit is ported the same way, before the pre-merge review.
 - `scripts/tests/test-release-dry-run`, as Task 2 Step 4: `<n> of <n> cases passed`; wall time against Task 1's.
 - `/usr/bin/python3 -m unittest discover -s scripts/tests -p 'test_*.py'`: pass (unchanged files; run to record the suite totals).
 - `git diff --stat origin/feat/skald-v1...HEAD` names only `scripts/tests/test-release-dry-run` and this plan.
