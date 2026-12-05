@@ -1,6 +1,6 @@
 # One Real Build in the Release Dry-Run Suite (Skald Port) Implementation Plan
 
-**Status:** In progress — PR #4
+**Status:** Implemented — PR #4. Completed: do not run this plan again.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -65,19 +65,22 @@ Record any decision taken during the run here, before code is built on it.
 - Consumes: `$fast_build`, `new_scenario <name> [--fast]`, `run_release`, `fail`, `$STUB_DIR`, `$dir`.
 - Produces: `$base_path`, `$fast_guard`.
 
-- [ ] **Step 1: Add the guard.** After `export PATH="$bin:$PATH"` set `base_path="$PATH"`. After the `$fast_build` stub add `fast_guard="$work/fast-guard"` with an `xcodebuild` that prints `Xcode stub` for `-version` and otherwise prints `xcodebuild guard: a --fast scenario reached a real build` to stderr, touches `"$STUB_DIR/real-build"` and exits 1. At the start of `new_scenario`, set `PATH="$fast_guard:$base_path"` when `$2` is `--fast` and `PATH="$base_path"` otherwise. At the end of `run_release`, when `"$STUB_DIR/real-build"` exists, remove it and call `fail "$(basename "$dir"): a --fast scenario reached a real build"`. Update `new_scenario`'s comment to say what `--fast` now also does. The text is Muninn's at `152f59e`, byte for byte.
+- [x] **Step 1: Add the guard.** After `export PATH="$bin:$PATH"` set `base_path="$PATH"`. After the `$fast_build` stub add `fast_guard="$work/fast-guard"` with an `xcodebuild` that prints `Xcode stub` for `-version` and otherwise prints `xcodebuild guard: a --fast scenario reached a real build` to stderr, touches `"$STUB_DIR/real-build"` and exits 1. At the start of `new_scenario`, set `PATH="$fast_guard:$base_path"` when `$2` is `--fast` and `PATH="$base_path"` otherwise. At the end of `run_release`, when `"$STUB_DIR/real-build"` exists, remove it and call `fail "$(basename "$dir"): a --fast scenario reached a real build"`. Update `new_scenario`'s comment to say what `--fast` now also does. The text is Muninn's at `152f59e`, byte for byte.
 
-- [ ] **Step 2: Move the four scenarios.** `new_scenario resume`, `publish`, `incomplete` and `oldrelease` gain `--fast`; their eight `run_release` calls (c: four, d: two, d2: one, i: one) gain the prefix `PATH="$fast_build:$PATH"`. Assertions stay as they are; if one fails only because the build is a stub, follow spec decision 2 and record it under Decisions made without you.
+- [x] **Step 2: Move the four scenarios.** `new_scenario resume`, `publish`, `incomplete` and `oldrelease` gain `--fast`; their eight `run_release` calls (c: four, d: two, d2: one, i: one) gain the prefix `PATH="$fast_build:$PATH"`. Assertions stay as they are; if one fails only because the build is a stub, follow spec decision 2 and record it under Decisions made without you.
 
-- [ ] **Step 3: Check the port.** Compare only the changed lines: `git -C <muninn> show --format= 152f59e -- scripts/tests/test-release-dry-run | sed -e 's/Muninn/Skald/g' -e 's/muninn/skald/g' | grep -E '^[-+]' | grep -vE '^(\+\+\+|---) '` must equal the same `grep` filter over `git diff -- scripts/tests/test-release-dry-run` (compare through files, not process substitution).
+- [x] **Step 3: Check the port.** Compare only the changed lines: `git -C <muninn> show --format= 152f59e -- scripts/tests/test-release-dry-run | sed -e 's/Muninn/Skald/g' -e 's/muninn/skald/g' | grep -E '^[-+]' | grep -vE '^(\+\+\+|---) '` must equal the same `grep` filter over `git diff -- scripts/tests/test-release-dry-run` (compare through files, not process substitution).
+  Result: 48 changed lines on each side, equal.
 
-- [ ] **Step 4: Run the suite.**
+- [x] **Step 4: Run the suite.**
   Run: `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer /usr/bin/time -p scripts/tests/test-release-dry-run`
   Expected: the same `<n> of <n> cases passed` as Task 1, exit 0; keep the `real` time for the pull request.
+  Result: `471 of 471 cases passed`, `real 352.66` seconds, exit 0. No assertion needed a real build (spec decision 2 did not arise).
 
-- [ ] **Step 5: Commit** the script: "Run four release scenarios on the fast build behind a real-build guard".
+- [x] **Step 5: Commit** the script: "Run four release scenarios on the fast build behind a real-build guard".
 
-- [ ] **Step 6: Revert check.** Drop the prefix from d's first `run_release` (`publish`, the call right after `new_scenario publish --fast`), run the suite, see `FAIL publish: a --fast scenario reached a real build` and a non-zero exit (the run stops in scenario d, with no summary line, since no tag exists); restore the line, and `git diff --exit-code` must exit 0.
+- [x] **Step 6: Revert check.** Drop the prefix from d's first `run_release` (`publish`, the call right after `new_scenario publish --fast`), run the suite, see `FAIL publish: a --fast scenario reached a real build` and a non-zero exit (the run stops in scenario d, with no summary line, since no tag exists); restore the line, and `git diff --exit-code` must exit 0.
+  Result: `FAIL publish: a --fast scenario reached a real build`, then `xcodebuild guard: a --fast scenario reached a real build` from the release script's output, and exit 128 in scenario d; restored, `git diff --exit-code` exits 0.
 
 ## Final verification (on the last commit)
 
