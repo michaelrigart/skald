@@ -15,12 +15,13 @@ final class ClaudeStatusRelay {
 }
 
 /// Builds the app's parts once and keeps them in step: every settings save, thermal change and app activation
-/// sets a fresh router on `liveRouter`, then hands the settings to the pipeline, in that order.
+/// goes through `feed`, which sets a fresh router on `liveRouter`, then hands the settings to the pipeline, in that order.
 final class CompositionRoot {
     let model: SettingsModel
     let textAccess: SystemTextAccess
     let liveRouter: LiveRouter
     let pipeline: CheckPipeline
+    let feed: PipelineFeed
     let apple: AppleEngine
     let hotkeys = HotkeyCenter()
     /// One transport for every remote request.
@@ -28,7 +29,6 @@ final class CompositionRoot {
 
     private let keychain = KeychainStore.claudeKey
     private let switches: AppSwitches
-    private let commands: AsyncStream<PipelineCommand>.Continuation
     private var statusItem: StatusItemController?
     private var onboarding: Onboarding?
     private var settingsWindow: SettingsWindowController?
@@ -40,25 +40,12 @@ final class CompositionRoot {
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     private var pauseEnd: Task<Void, Never>?
     private var frontApp: NSRunningApplication?
-    private var applied: Settings
     private var claudeStatus = ClaudeStatus.quiet
     private var statusTask: Task<Void, Never>?
     private var unreadableTask: Task<Void, Never>?
     /// Whether the frontmost app gave no focused element once its retries ran out, and what the focused field's app gives.
     private var unreadable = false
     private var fieldCapabilities: AccessCapabilities?
-
-    private enum PipelineCommand: Sendable {
-        case route(EngineRouter, Settings)
-        case pause(Bool)
-        case claudeKeyChanged
-    }
-
-    struct Conditions {
-        let apple: UnavailableReason?
-        let thermalPaused: Bool
-        let claudeKeyPresent: Bool
-    }
 
     init() {
         let keychain = KeychainStore.claudeKey
@@ -67,7 +54,6 @@ final class CompositionRoot {
         let model = SettingsModel(settings: loaded, store: store, keychain: keychain, readOnly: readOnly)
         self.model = model
         let settings = model.settings
-        applied = settings
         let switches = AppSwitches(settings)
         self.switches = switches
         textAccess = SystemTextAccess(isAppEnabled: { switches.isEnabled($0) }, clock: ContinuousClock())
@@ -75,7 +61,7 @@ final class CompositionRoot {
         let claudeLog = ClaudeTypingLog()
         let relay = ClaudeStatusRelay()
         let transport = transport
-        liveRouter = LiveRouter(Self.router(settings, Self.conditions(claudeKeyPresent: model.claudeKeyStored)))
+        liveRouter = LiveRouter(PipelineFeed.router(settings, Self.conditions(claudeKeyPresent: model.claudeKeyStored)))
         pipeline = CheckPipeline(
             access: textAccess,
             apple: apple,
@@ -90,22 +76,10 @@ final class CompositionRoot {
             settings: settings,
             router: liveRouter
         )
-        let (stream, continuation) = AsyncStream.makeStream(of: PipelineCommand.self)
-        commands = continuation
-        Task { [liveRouter, pipeline] in
-            await pipeline.start()
-            for await command in stream {
-                switch command {
-                case let .route(router, settings):
-                    await liveRouter.set(router)
-                    await pipeline.update(settings: settings)
-                case let .pause(paused):
-                    await pipeline.setPaused(paused)
-                case .claudeKeyChanged:
-                    await pipeline.resetClaude()
-                }
-            }
-        }
+        feed = PipelineFeed(
+            model: model, liveRouter: liveRouter, pipeline: pipeline,
+            conditions: { Self.conditions(claudeKeyPresent: model.claudeKeyStored) }
+        )
         relay.show = { [weak self] in self?.receive($0) }
         statusTask = Task { [weak self, pipeline] in
             for await status in pipeline.claudeStatus {
@@ -121,8 +95,8 @@ final class CompositionRoot {
     }
 
     func start() {
-        model.onChange = { [weak self] in self?.settingsChanged($0) }
-        model.onClaudeKeyChange = { [weak self] in self?.commands.yield(.claudeKeyChanged) }
+        feed.onSettingsChange = { [weak self] in self?.settingsChanged($0, previous: $1) }
+        feed.onRouted = { [weak self] in self?.refreshStatus($0, $1) }
         statusItem = StatusItemController(
             actions: .init(
                 pause: { [model] in model.pause(for: $0) },
@@ -136,10 +110,10 @@ final class CompositionRoot {
         frontApp = Self.otherApp(NSWorkspace.shared.frontmostApplication)
         observe(NSWorkspace.shared.notificationCenter, NSWorkspace.didActivateApplicationNotification) { root, note in
             if let app = Self.otherApp(note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication) { root.frontApp = app }
-            root.applyRouting()
+            root.feed.reroute()
         }
         observe(NotificationCenter.default, ProcessInfo.thermalStateDidChangeNotification) { root, _ in
-            root.applyRouting()
+            root.feed.reroute()
         }
         let overlay = OverlayController(
             pipeline: pipeline, access: textAccess, settings: model, clipboard: SystemClipboard(), clock: ContinuousClock(),
@@ -168,7 +142,7 @@ final class CompositionRoot {
         registerReviewHotkey()
         syncLoginItem(launchAtLogin: model.settings.launchAtLogin, changed: false)
         applyPause()
-        applyRouting()
+        feed.reroute()
         if !AccessibilityPermission.isGranted { showOnboarding() }
         Log.app.notice("Skald started")
     }
@@ -183,12 +157,12 @@ final class CompositionRoot {
         pauseEnd?.cancel()
         statusTask?.cancel()
         unreadableTask?.cancel()
-        commands.finish()
+        feed.stop()
     }
 
     /// The router for the current settings and conditions, or for `conditions` already read.
-    func makeRouter(_ conditions: Conditions? = nil) -> EngineRouter {
-        Self.router(model.settings, conditions ?? currentConditions())
+    func makeRouter(_ conditions: PipelineFeed.Conditions? = nil) -> EngineRouter {
+        PipelineFeed.router(model.settings, conditions ?? currentConditions())
     }
 
     /// The panel's engines for the current settings. Remote engines are cheap values, so build them per use.
@@ -210,25 +184,13 @@ final class CompositionRoot {
 
     // MARK: Applying changes
 
-    private func settingsChanged(_ settings: Settings) {
-        let previous = applied
-        applied = settings
+    private func settingsChanged(_ settings: Settings, previous: Settings) {
         switches.set(settings)
         if settings.appOverrides != previous.appOverrides { textAccess.appSwitchesChanged() }
         if settings.launchAtLogin != previous.launchAtLogin { syncLoginItem(launchAtLogin: settings.launchAtLogin, changed: true) }
         if settings.pausedUntil != previous.pausedUntil { applyPause() }
         if settings.panelHotkey != previous.panelHotkey { registerPanelHotkey() }
         if settings.reviewHotkey != previous.reviewHotkey { registerReviewHotkey() }
-        applyRouting()
-    }
-
-    private func applyRouting() {
-        let conditions = currentConditions()
-        model.appleUnavailable = conditions.apple
-        model.thermalPaused = conditions.thermalPaused
-        let router = makeRouter(conditions)
-        commands.yield(.route(router, model.settings))
-        refreshStatus(conditions, router)
     }
 
     /// Pauses the pipeline until `pausedUntil`, then clears it, which saves and resumes.
@@ -236,12 +198,12 @@ final class CompositionRoot {
         pauseEnd?.cancel()
         pauseEnd = nil
         guard let until = model.settings.pausedUntil, until > .now else {
-            commands.yield(.pause(false))
+            feed.pause(false)
             if model.settings.pausedUntil != nil { model.resume() }
             return
         }
         overlay?.leaveReview()
-        commands.yield(.pause(true))
+        feed.pause(true)
         let remaining = Duration.seconds(until.timeIntervalSinceNow)
         pauseEnd = Task { [weak self] in
             do { try await ContinuousClock().sleep(for: remaining) } catch { return }
@@ -256,7 +218,7 @@ final class CompositionRoot {
         refreshStatus(conditions, makeRouter(conditions))
     }
 
-    private func refreshStatus(_ conditions: Conditions, _ router: EngineRouter) {
+    private func refreshStatus(_ conditions: PipelineFeed.Conditions, _ router: EngineRouter) {
         let languages = router.claudeTypingLanguages
         let state = StatusState.resolve(
             trusted: AccessibilityPermission.isGranted, pausedUntil: model.settings.pausedUntil, now: .now,
@@ -268,22 +230,15 @@ final class CompositionRoot {
         statusItem?.show(state, sendingToClaude: claudeStatus.sending, note: note)
     }
 
-    private func currentConditions() -> Conditions {
+    private func currentConditions() -> PipelineFeed.Conditions {
         Self.conditions(claudeKeyPresent: model.claudeKeyStored)
     }
 
-    private static func conditions(claudeKeyPresent: Bool) -> Conditions {
-        Conditions(
+    private static func conditions(claudeKeyPresent: Bool) -> PipelineFeed.Conditions {
+        PipelineFeed.Conditions(
             apple: AppleAvailability.current(),
             thermalPaused: ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue,
             claudeKeyPresent: claudeKeyPresent
-        )
-    }
-
-    private static func router(_ settings: Settings, _ conditions: Conditions) -> EngineRouter {
-        EngineRouter(
-            settings: settings, appleAvailability: conditions.apple,
-            thermalPaused: conditions.thermalPaused, claudeKeyPresent: conditions.claudeKeyPresent
         )
     }
 
@@ -374,7 +329,7 @@ final class CompositionRoot {
 
     private func trustGranted() {
         textAccess.observeFrontmostApp()
-        applyRouting()
+        feed.reroute()
     }
 
     // MARK: Launch at login

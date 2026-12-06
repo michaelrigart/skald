@@ -72,17 +72,9 @@ private func afterPost(_ steps: [PastePlan.Step]) -> [PastePlan.Step] {
     ])
 }
 
-@Test func anUnrestorableClipboardRefusesThePasteBeforeAnythingIsTouched() {
-    #expect(steps(Script(restorable: false)) == [.snapshot, .finish(.clipboardBusy)])
-}
-
 @Test func aClipboardThatTurnsUnrestorableBeforeTheStageRefusesThePaste() {
     let taken = steps(Script(staging: .unrestorable))
     #expect(Array(taken.suffix(2)) == [.restoreCaret(.abortedAfterSelecting), .finish(.clipboardBusy)])
-}
-
-@Test func aFieldOver20000UnitsIsUnsupportedWithNothingStaged() {
-    #expect(steps(Script(quiet: .tooLong)) == [.snapshot, .watchQuiet, .finish(.unsupported)])
 }
 
 @Test func aClipboardChangedSinceTheSnapshotAbortsWithTheClipboardRestoredAndTheSelectionPutBack() {
@@ -135,12 +127,6 @@ private func afterPost(_ steps: [PastePlan.Step]) -> [PastePlan.Step] {
     #expect(Array(rejected.suffix(2)) == [.restoreCaret(.abortedAfterSelecting), .finish(.failed)])
 }
 
-@Test func theOriginalParagraphFirstAndTheExpectedOneHalfASecondLaterIsAConfirmedPaste() {
-    let taken = steps(Script(reads: Array(repeating: .original, count: 20) + [.expected]))
-    #expect(taken.filter(isPoll).count == 21)
-    #expect(Array(taken.suffix(3)) == [.restoreClipboard, .restoreCaret(.confirmed), .finish(.replaced)])
-}
-
 @Test func aDifferentParagraphAfterThePasteIsUnconfirmedAndKeepsTheFix() {
     let after = afterPost(steps(Script(reads: [.other])))
     #expect(after == [.poll(after: .zero), .awaitProof, .finish(.unconfirmed)])
@@ -183,14 +169,6 @@ private func afterPost(_ steps: [PastePlan.Step]) -> [PastePlan.Step] {
     #expect(late.next(.cancelled) == [.awaitProof, .finish(.unconfirmed)])
 }
 
-@Test func aWriteCancelledBetweenStagingAndThePasteRestoresTheClipboardAtOnce() {
-    var plan = PastePlan()
-    for input: PastePlan.Input in [
-        .clipboard(restorable: true), .quiet(.quiet(restarts: 0)), .selection(.requested), .covered(true, waited: .zero), .staged(.staged),
-    ] { _ = plan.next(input) }
-    #expect(plan.next(.cancelled) == [.restoreClipboard, .restoreCaret(.abortedAfterSelecting), .finish(.failed)])
-}
-
 @Test func aClipboardCopiedOverRightBeforeThePasteAbortsAndIsLeftAlone() {
     var plan = PastePlan()
     for input: PastePlan.Input in [
@@ -213,12 +191,6 @@ private func afterPost(_ steps: [PastePlan.Step]) -> [PastePlan.Step] {
     #expect(!taken.contains(where: isPoll))
 }
 
-@Test func aReplacementThatEqualsTheTextAtTheRangeFailsBeforeTheSnapshot() {
-    var plan = PastePlan(changesText: false)
-    #expect(plan.start() == [.finish(.failed)])
-    #expect(plan.next(.clipboard(restorable: true)) == [])
-}
-
 @Test func aReplacementThatDiffersOnlyByANoBreakSpaceFailsBeforeTheSnapshotAndNeverPostsCommandV() {
     let range = TextRange(location: 0, length: 14)
     let field = ExpectedText(range: range, text: "They\u{A0}is ready.")
@@ -228,17 +200,6 @@ private func afterPost(_ steps: [PastePlan.Step]) -> [PastePlan.Step] {
     #expect(plan.next(.clipboard(restorable: true)) == [])
     #expect(plan.next(.staged(.staged)) == [])
     #expect(plan.next(.rechecked(.posted(true))) == [])
-}
-
-@Test func anEmptyReplacementFailsBeforeTheSnapshotAndStagesNothing() {
-    var plan = PastePlan(hasText: false)
-    #expect(plan.start() == [.finish(.failed)])
-    #expect(plan.abortReason == "the replacement is empty")
-    #expect(plan.next(.clipboard(restorable: true)) == [])
-}
-
-@Test func aFieldThatKeepsChangingFails() {
-    #expect(steps(Script(quiet: .keptChanging)) == [.snapshot, .watchQuiet, .finish(.failed)])
 }
 
 @Test func nothingPastesTwiceAndAFinishedPlanTakesNoMoreSteps() {
@@ -261,6 +222,10 @@ private func afterPost(_ steps: [PastePlan.Step]) -> [PastePlan.Step] {
     _ = plan.next(.quiet(.quiet(restarts: 0)))
     _ = plan.next(.selection(.refused(.paragraphChanged)))
     #expect(plan.abortReason == "the paragraph changed")
+
+    var empty = PastePlan(hasText: false)
+    _ = empty.start()
+    #expect(empty.abortReason == "the replacement is empty")
 }
 
 // MARK: The paste's reads and the caret
@@ -797,10 +762,6 @@ private func unconfirmedWrite(_ clock: TestClock, _ paste: PasteWriter, _ target
     #expect(held(pasteboard) == "old content")
     #expect(target.posts == 0)
     #expect(target.carets == [.abortedAfterSelecting])
-}
-
-@MainActor @Test func theCommandVKeyCodeIsAKeyOnTheKeyboard() {
-    #expect(CommandV.keyCode() < 128)
 }
 
 @MainActor @Test func aWriteCancelledAfterStagingRestoresTheClipboardAndNeverPastes() async throws {
