@@ -37,10 +37,21 @@ private actor RecordingPipeline: PipelineControl {
     }
 }
 
-private final class RoutedLog {
+/// What the feed told its owner, in the order it did.
+private final class OwnerLog {
+    enum Event { case settingsChanged, routed }
+
+    private(set) var events: [Event] = []
+    private(set) var changes: [(settings: Settings, previous: Settings)] = []
     private(set) var routers: [EngineRouter] = []
 
-    func record(_ router: EngineRouter) {
+    func settingsChanged(_ settings: Settings, previous: Settings) {
+        events.append(.settingsChanged)
+        changes.append((settings, previous))
+    }
+
+    func routed(_ router: EngineRouter) {
+        events.append(.routed)
         routers.append(router)
     }
 }
@@ -48,20 +59,18 @@ private final class RoutedLog {
 @Suite(.serialized, .timeLimit(.minutes(1))) struct PipelineFeedTests {
     private static let mail = "com.apple.mail"
 
-    init() throws {
-        try testKeychain.write(placeholder)
-    }
-
     private struct Harness {
         let model: SettingsModel
         let liveRouter: LiveRouter
         let recorder: RecordingPipeline
         let feed: PipelineFeed
-        let routed = RoutedLog()
+        let owner = OwnerLog()
     }
 
-    /// A model with Claude typing on, so Mail's Dutch starts out going to Claude.
+    /// A model with Claude typing on, so Mail's Dutch starts out going to Claude. Writes the test Keychain item;
+    /// the caller deletes it.
     private func makeHarness() async throws -> Harness {
+        try testKeychain.write(placeholder)
         var settings = Settings()
         settings.claudeTyping = true
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("skald-tests-\(UUID().uuidString)", isDirectory: true)
@@ -71,7 +80,8 @@ private final class RoutedLog {
         let recorder = RecordingPipeline(liveRouter: liveRouter)
         let feed = PipelineFeed(model: model, liveRouter: liveRouter, pipeline: recorder, conditions: conditions)
         let harness = Harness(model: model, liveRouter: liveRouter, recorder: recorder, feed: feed)
-        feed.onRouted = { [routed = harness.routed] _, router in routed.record(router) }
+        feed.onSettingsChange = { [owner = harness.owner] settings, previous in owner.settingsChanged(settings, previous: previous) }
+        feed.onRouted = { [owner = harness.owner] _, router in owner.routed(router) }
         try #require(await liveRouter.current.typing(.nl, app: Self.mail) == .claude)
         return harness
     }
@@ -88,8 +98,12 @@ private final class RoutedLog {
         #expect(update.router.typing(.nl, app: Self.mail) == update.router.onDevice(.nl))
         #expect(await harness.liveRouter.current.typing(.nl, app: Self.mail) == update.router.onDevice(.nl))
         #expect(await harness.recorder.starts == 1)
-        let routed = try #require(harness.routed.routers.last)
+        let routed = try #require(harness.owner.routers.last)
         #expect(routed.typing(.nl, app: Self.mail) != .claude)
+        let change = try #require(harness.owner.changes.last)
+        #expect(change.previous.appOverrides.isEmpty)
+        #expect(change.settings.appOverrides == [Self.mail: .thisMacOnly])
+        #expect(harness.owner.events == [.settingsChanged, .routed])
     }
 
     @Test func turningClaudeTypingOffLeavesTheRoutedLanguagesEmpty() async throws {
