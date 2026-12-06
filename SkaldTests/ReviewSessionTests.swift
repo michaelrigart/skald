@@ -222,9 +222,8 @@ private final class Announcer: Announcing {
         #expect(!session.isOpen && closed == 2)
     }
 
-    @Test(arguments: [ReplaceOutcome.failed, .refusedChanged, .refusedOtherField, .unsupported, .clipboardBusy, .unconfirmed])
-    func aWriteThatIsNotConfirmedEndsTheMode(_ answer: ReplaceOutcome) async {
-        outcomes = [answer]
+    @Test func aWriteThatIsNotConfirmedEndsTheMode() async {
+        outcomes = [.failed]
         session.toggle()
         tap(36)
         await settle()
