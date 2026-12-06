@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-06
 **Status:** In progress
-**Sign-off:** pending
+**Sign-off:** Michael, 2026-12-06: "I follow your recommendations" (every interview recommendation, and the Claude spec review in Codex's place, as recorded under "Decisions made without you").
 **Branch:** `test/audit-top-actions`, stacked on `feat/skald-v1` (pull request #1)
 **Size:** about 175 lines of non-test code (added plus deleted): a new `Skald/PipelineFeed.swift` (about 95, with the conditions and router rule it takes over), `Skald/CompositionRoot.swift` (about 55 removed, 15 added), the CI step (about 3, and about 8 more if Decision 1 needs the temporary keychain). Tests: about 60 to 90 lines removed, depending on what the merge rule cuts, and 130 added. Estimated from the files named under Design; CompositionRoot's routing, conditions and command code is about 55 lines today.
 
