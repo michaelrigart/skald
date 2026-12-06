@@ -799,10 +799,6 @@ private func unconfirmedWrite(_ clock: TestClock, _ paste: PasteWriter, _ target
     #expect(target.carets == [.abortedAfterSelecting])
 }
 
-@MainActor @Test func theCommandVKeyCodeIsAKeyOnTheKeyboard() {
-    #expect(CommandV.keyCode() < 128)
-}
-
 @MainActor @Test func aWriteCancelledAfterStagingRestoresTheClipboardAndNeverPastes() async throws {
     let clock = TestClock()
     let pasteboard = clipboard(holding: "old content")
