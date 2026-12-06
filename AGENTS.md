@@ -13,12 +13,16 @@ sandbox too.
 
 - Core tests: `swift test --package-path Packages/SkaldCore`
 - Platform tests: `swift test --package-path Packages/SkaldPlatform27`
+- App tests: `xcodebuild test -project Skald.xcodeproj -scheme Skald -derivedDataPath build/dd.noindex -only-testing:SkaldTests`
+  (no `-quiet`, which hides the test summary); signed ad hoc, add
+  `CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= OTHER_CODE_SIGN_FLAGS=`
 - Generate the project: `mise exec -- xcodegen generate` (`Skald.xcodeproj` is not tracked)
 - Build: `xcodebuild -project Skald.xcodeproj -scheme Skald -configuration Debug -derivedDataPath build/dd.noindex -quiet build`
 - Release build: the same with `-configuration Release`; `scripts/verify-app` accepts only
   Release builds.
 - Without the signing certificate (ad hoc): add `CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=` to
-  either build.
+  either build. The test command also needs `OTHER_CODE_SIGN_FLAGS=`, because the project's
+  Hardened Runtime flag makes library validation refuse an ad hoc test bundle.
 - Install: `rm -rf /Applications/Skald.app && ditto build/dd.noindex/Build/Products/Debug/Skald.app /Applications/Skald.app`
   (`ditto` merges into an existing bundle and would keep stale files)
 - Run: `open /Applications/Skald.app`
