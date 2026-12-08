@@ -333,7 +333,8 @@ Every issue gets a category, decided by Skald from the edit, never by the model:
   after or before it in the issues as they are then. While an accept is being applied the card
   says so and only esc is taken; when the write is confirmed the mode moves to the next issue
   after that position, and it ends when none is left. The wait is v1's write (in a paste-write
-  app, its quiet period) and is accepted.
+  app, its quiet period) and is accepted. Changed on 2026-12-08: the mode also waits for Skald's
+  recheck (see "Decided in stage 2's plan").
 - This revisits v1's decision of 2026-11-06 that a card has no ↩ shortcut. That decision was about
   a card opened by hover while he types; here he asked for the mode with a shortcut.
 
@@ -389,7 +390,7 @@ Every issue gets a category, decided by Skald from the edit, never by the model:
 
 ### Decided in stage 2's plan, 2026-11-21
 
-Pending Michael's confirmation (this changes the spec):
+Confirmed by Michael on 2026-12-08, as recommended (this changes the spec):
 
 - Review mode waits for Skald's recheck after an accept. Skald's own write hides the field's issues
   until the paragraph is checked again, so "moves to the next issue when the write is confirmed"

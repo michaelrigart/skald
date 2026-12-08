@@ -66,9 +66,9 @@
 
 ## Rulings made while planning
 
-**One changes the spec and waits for Michael:**
+**One changes the spec; Michael confirmed it on 2026-12-08:**
 
-- **Review mode waits for the recheck after an accept.** The spec says "when the write is confirmed the mode moves to the next issue after that position" and "The wait is v1's write". In the code as it is, Skald's own write hides the field's issues until the paragraph is read and checked again, so nothing is there to move to. This plan adds the wait (the "Review, after an accept" row). The alternative keeps the spec's words: carry the paragraph's other issues across Skald's own write in the tracker (re-key them, shift every offset), which is a larger change to the pipeline. Built as recommended; recorded in the spec as pending his confirmation.
+- **Review mode waits for the recheck after an accept.** The spec says "when the write is confirmed the mode moves to the next issue after that position" and "The wait is v1's write". In the code as it is, Skald's own write hides the field's issues until the paragraph is read and checked again, so nothing is there to move to. This plan adds the wait (the "Review, after an accept" row). The alternative keeps the spec's words: carry the paragraph's other issues across Skald's own write in the tracker (re-key them, shift every offset), which is a larger change to the pipeline. Built as recommended; Michael confirmed it on 2026-12-08, and the spec records it.
 
 **The rest stay inside the spec and are listed in the PR:**
 
