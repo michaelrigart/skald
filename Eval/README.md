@@ -204,3 +204,59 @@ cases.
   - "wich" → "with", a wrong first guess.
   - "Brightline" → "Brighten" and "Northwind" → "Northland", names at the start of a sentence.
   - "kot" → "mot", Belgian French.
+
+## Claude path (upgrade stage 1)
+
+The gate run of the upgrade spec ("The gate"), made by Michael on 2026-12-08 and 2026-12-09 on
+macOS 27.2.1 with `claude-haiku-5-5`, effort low, from the gate commit `814149a` (the guard as it
+was before stage 1's fix). Bar for Dutch and French on the held-out set, guard on: precision at
+least 0.95, at most one clean paragraph flagged, recall at least 0.90, p90 under 2 s.
+
+**Result: fail.** Dutch misses precision and recall, French misses precision by one paragraph.
+Latency and cost pass. The Claude switch stays off (Michael, 2026-12-09), and the typing request
+stays as shipped: thinking disabled, no `fallbacks`.
+
+- **Step 0, fallbacks:** one paragraph with `fallbacks: "default"` was accepted, not refused
+  (207 input and 49 output tokens, $0.00005). Fallbacks stay off anyway: Haiku 5.5 has no
+  server-side fallback.
+- **Steps 1 and 2, thinking:** neither setting met the Dutch bar on the tuning part, with the
+  same Dutch errors in both. The held-out run used thinking on (the `thinking` field omitted):
+  lower Dutch p90, and English passes. The request was not settled, because the gate failed.
+
+| Step | Set | Thinking | Language | Precision | Recall | Clean flagged | p50 / p90 | Verdict |
+|---|---|---|---|---|---|---|---|---|
+| 1 | tuning part | off | en | 0.91 (32/35) | 0.97 (32/33) | 1/11 | 769 / 1049 ms | fail: precision |
+| 1 | tuning part | off | nl | 0.92 (22/24) | 0.92 (22/24) | 1/11 | 856 / 1169 ms | fail: precision |
+| 1 | tuning part | off | fr | 1.00 (22/22) | 0.96 (22/23) | 0/11 | 766 / 896 ms | pass |
+| 2 | tuning part | on | en | 0.97 (32/33) | 0.97 (32/33) | 1/11 | 820 / 1353 ms | pass |
+| 2 | tuning part | on | nl | 0.92 (22/24) | 0.92 (22/24) | 1/11 | 813 / 910 ms | fail: precision |
+| 2 | tuning part | on | fr | 0.96 (22/23) | 0.96 (22/23) | 1/11 | 758 / 916 ms | pass |
+| 3 | held-out | on | en | 1.00 (17/17) | 1.00 (17/17) | 0/7 | 856 / 1424 ms | pass |
+| 3 | held-out | on | nl | 0.83 (10/12) | 0.71 (10/14) | 0/7 | 859 / 1280 ms | fail: precision, recall |
+| 3 | held-out | on | fr | 0.94 (15/16) | 0.94 (15/16) | 0/7 | 923 / 1337 ms | fail: precision |
+
+| Step | Requests | Input / output tokens | Cost | Per check | A month at 500 a day |
+|---|---|---|---|---|---|
+| 1 | 96 | 19,059 / 3,616 | $0.0037 | $0.000039 | $0.58 |
+| 2 | 96 | 19,155 / 3,890 | $0.0039 | $0.000040 | $0.60 |
+| 3 | 60 | 11,760 / 2,072 | $0.0022 | $0.000037 | $0.55 |
+
+**Spent:** $0.0098 in total, against the $5 limit.
+
+**Guard off (step 4, a replay of step 3's answers):** Dutch is unchanged, so its misses are
+Haiku's own. French recall rises to 1.00 (16/16): the old guard dropped `fr-h07` "Tout" →
+"Tous" as a borrowed word.
+
+**Fixed guard (step 5, replays):** the tuning part scores as in step 2. On the held-out set,
+Dutch stays 0.83 / 0.71 and French is precision 0.94 (16/17), recall 1.00 (16/16), still a
+fail. Without `fr-h07`, French is precision 0.94 (15/16), recall 1.00 (15/15). `fr-h07` and
+every case under "What missed" above are exposed, so these replays prove nothing about the fix.
+
+**What missed:**
+
+- `nl-h02` "sneller … als vorige keer" and `nl-h06` "Zowiezo": no fix proposed.
+- `nl-h10`: "als" → "dan" was fixed, but "voordien" was also changed to "voorheen".
+- `nl-h12`: "gecancelled" → "geannuleerd", as the on-device model does.
+- `fr-h09`: the fix was right, but Haiku added a line after the paragraph ("Correction : …").
+  The guard keeps it, so in the app it would show as a change that adds that line. Any retry of
+  the Claude path has to drop such an answer first.
