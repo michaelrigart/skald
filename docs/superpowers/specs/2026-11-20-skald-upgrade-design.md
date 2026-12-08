@@ -174,6 +174,11 @@ The run:
 - **Stop and bring it to Michael** if a language misses the bar, if p90 is 2 s or more, or if the
   monthly figure is above $5.
 
+**Run 2026-12-08 and 2026-12-09: fail.** Dutch precision 0.83 and recall 0.71, French precision
+0.94; latency and cost pass ([Eval/README.md](../../../Eval/README.md), "Claude path"). Michael
+decided on 2026-12-09 to keep the switch off and ship v1 without it. The typing request stays
+unsettled, and stage 1's hand checks, which need the switch on, wait for a run that passes.
+
 ### Routing
 
 - Settings gain one switch, off as shipped: **Check Dutch and French with Claude while typing.**
