@@ -1,5 +1,6 @@
 import ApplicationServices
 import Foundation
+import struct SkaldCore.TextRange
 
 enum FieldKind: String, Sendable {
     case ranges
@@ -52,7 +53,7 @@ struct TextMarkerField {
     }
 
     static func checkedCaret(offset: Int?, length: Int?, textLength: Int) -> CFRange? {
-        guard let offset, let length, offset >= 0, length >= 0, offset + length <= textLength else { return nil }
+        guard let offset, let length, TextRange(location: offset, length: length).fits(in: textLength) else { return nil }
         return CFRange(location: offset, length: length)
     }
 

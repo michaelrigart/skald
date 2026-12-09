@@ -88,7 +88,7 @@ enum TextAccessRules {
         guard range.location >= 0, range.length >= 0 else { return nil }
         if range.length == 0 { return "" }
         if let text = ranged(), text.utf16.count == range.length { return text }
-        guard let total = length(), total <= ReadWindow.limit, range.end <= total,
+        guard let total = length(), total <= ReadWindow.limit, range.fits(in: total),
               let whole = value(), whole.utf16.count == total
         else { return nil }
         return substring(of: whole, at: range)
@@ -96,7 +96,7 @@ enum TextAccessRules {
 
     /// The read window around the caret (Task 4's `ReadWindow`), or nil when the field has no usable selection.
     static func window(of reader: some FieldReader) -> WindowRead? {
-        guard let total = reader.length(), let selection = reader.selection(), contains(selection, total: total) else { return nil }
+        guard let total = reader.length(), let selection = reader.selection(), selection.fits(in: total) else { return nil }
         let window = ReadWindow.range(totalLength: total, caret: selection.location)
         guard let text = reader.string(for: window) else { return nil }
         return WindowRead(text: text, offset: window.location, selection: selection, totalLength: total)
@@ -111,7 +111,7 @@ enum TextAccessRules {
     /// The characters the app reports as visible, or nil when it reports none, an empty range, or one that is not
     /// within the field; the overlay then asks for every issue's bounds.
     static func visibleRange(_ raw: TextRange?, totalLength: Int?) -> TextRange? {
-        guard let raw, let totalLength, raw.location >= 0, raw.length > 0, raw.end <= totalLength else { return nil }
+        guard let raw, let totalLength, raw.length > 0, raw.fits(in: totalLength) else { return nil }
         return raw
     }
 
@@ -126,7 +126,7 @@ enum TextAccessRules {
     }
 
     static func capture(of field: FieldID, reader: some FieldReader) -> SelectionCapture? {
-        guard let total = reader.length(), let selection = reader.selection(), contains(selection, total: total) else { return nil }
+        guard let total = reader.length(), let selection = reader.selection(), selection.fits(in: total) else { return nil }
         let window = captureWindow(selection: selection, totalLength: total)
         guard let text = reader.string(for: window) else { return nil }
         return normalizedCapture(field: field, selection: selection, text: text, offset: window.location)
@@ -139,7 +139,7 @@ enum TextAccessRules {
     static func normalizedCapture(field: FieldID, selection: TextRange, text: String, offset: Int) -> SelectionCapture? {
         let units = Array(text.utf16)
         let local = TextRange(location: selection.location - offset, length: selection.length)
-        guard local.location >= 0, local.end <= units.count else { return nil }
+        guard local.fits(in: units.count) else { return nil }
         if selection.length == 0 {
             guard let paragraph = Paragraphs.around(caret: selection.location, in: text, offset: offset) else {
                 let caret = ExpectedText(range: selection, text: "")
@@ -313,7 +313,7 @@ enum TextAccessRules {
     /// The expected text at `range`, which lies inside `expected`.
     static func text(of expected: ExpectedText, at range: TextRange) -> String? {
         let local = TextRange(location: range.location - expected.range.location, length: range.length)
-        guard local.location >= 0, local.end <= expected.text.utf16.count else { return nil }
+        guard local.fits(in: expected.text.utf16.count) else { return nil }
         return substring(of: expected.text, at: local)
     }
 
@@ -395,10 +395,6 @@ enum TextAccessRules {
     private static func isLineBreak(_ text: String?) -> Bool {
         guard let text, text.utf16.count == 1, let unit = text.utf16.first else { return false }
         return Paragraphs.isLineBreak(unit)
-    }
-
-    private static func contains(_ selection: TextRange, total: Int) -> Bool {
-        selection.location >= 0 && selection.length >= 0 && selection.end <= total
     }
 
     private static func substring(of text: String, at range: TextRange) -> String {

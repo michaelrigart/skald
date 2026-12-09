@@ -14,6 +14,12 @@ public struct TextRange: Hashable, Codable, Sendable {
     public init(_ range: NSRange) {
         self.init(location: range.location, length: range.length)
     }
+
+    /// True when the range lies inside a text of `total` units. It never computes `end`, so a range another app
+    /// reports near `Int.max` is refused instead of overflowing.
+    public func fits(in total: Int) -> Bool {
+        location >= 0 && length >= 0 && location <= total && length <= total - location
+    }
 }
 
 extension String {

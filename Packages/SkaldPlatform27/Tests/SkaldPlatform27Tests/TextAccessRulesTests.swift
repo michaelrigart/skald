@@ -386,6 +386,16 @@ private func recheck(
     #expect(capture?.context == ExpectedText(range: paragraph, text: "👍🏽 Ik heb het gedownloaded."))
 }
 
+/// An app's selection is checked against the field before its end is computed, so a range reaching past `Int.max`
+/// is refused instead of crashing Skald.
+@Test func aSelectionReachingPastIntMaxIsRefused() {
+    for selection in [TextRange(location: Int.max, length: 1), TextRange(location: 1, length: Int.max)] {
+        let field = FakeField("They is ready.", selected: selection)
+        #expect(TextAccessRules.capture(of: notes, reader: field) == nil)
+        #expect(TextAccessRules.snapshot(of: notes, reader: field) == nil)
+    }
+}
+
 @Test func aSelectionKeepsItselfAndTakesTheParagraphsItOverlapsAsContext() {
     let text = "One two.\nThree four.\nFive."
     let field = FakeField(text, selected: TextRange(location: 4, length: 11))
@@ -1182,6 +1192,8 @@ private func makeDriver(_ clock: TestClock, port: FakePort) -> (FocusDriver, Asy
     #expect(TextAccessRules.visibleRange(TextRange(location: 4_900, length: 101), totalLength: 5_000) == nil)
     #expect(TextAccessRules.visibleRange(TextRange(location: 5_001, length: 1), totalLength: 5_000) == nil)
     #expect(TextAccessRules.visibleRange(TextRange(location: -1, length: 10), totalLength: 5_000) == nil)
+    #expect(TextAccessRules.visibleRange(TextRange(location: 1, length: Int.max), totalLength: 5_000) == nil)
+    #expect(TextAccessRules.visibleRange(TextRange(location: Int.max, length: 1), totalLength: 5_000) == nil)
     #expect(TextAccessRules.visibleRange(nil, totalLength: 5_000) == nil)
     #expect(TextAccessRules.visibleRange(TextRange(location: 0, length: 10), totalLength: nil) == nil)
 }

@@ -35,7 +35,7 @@ struct TextMarkerReader: FieldReader {
             }
             return nil
         }
-        guard range.end <= text.utf16.count else { return nil }
+        guard range.fits(in: text.utf16.count) else { return nil }
         return (text as NSString).substring(with: NSRange(location: range.location, length: range.length))
     }
 

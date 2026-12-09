@@ -24,6 +24,8 @@ import Testing
     #expect(TextMarkerField.checkedCaret(offset: 190, length: 4, textLength: 193) == nil)
     #expect(TextMarkerField.checkedCaret(offset: nil, length: 0, textLength: 193) == nil)
     #expect(TextMarkerField.checkedCaret(offset: 5, length: nil, textLength: 193) == nil)
+    #expect(TextMarkerField.checkedCaret(offset: Int.max, length: 1, textLength: 193) == nil)
+    #expect(TextMarkerField.checkedCaret(offset: 1, length: Int.max, textLength: 193) == nil)
 }
 
 #if DEBUG
