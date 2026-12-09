@@ -15,6 +15,8 @@ private final class FakeField: FieldReader, @unchecked Sendable { // reason: eac
     var appliesWrites = true
     /// `setSelectedText` reports success and changes neither the text nor the selection.
     var ignoresWrites = false
+    /// What the field stores for a written text, when it is not the text itself.
+    var storesWrittenTextAs: ((String) -> String)?
     /// Where the selection is by the time anyone reads it after `select`: the user moved the caret in between.
     var userMovesSelectionTo: TextRange?
     private(set) var valueReads = 0
@@ -52,7 +54,9 @@ private final class FakeField: FieldReader, @unchecked Sendable { // reason: eac
         guard let selected else { return false }
         if ignoresWrites { return true }
         if appliesWrites {
-            text = (text as NSString).replacingCharacters(in: NSRange(location: selected.location, length: selected.length), with: replacement)
+            text = (text as NSString).replacingCharacters(
+                in: NSRange(location: selected.location, length: selected.length), with: storesWrittenTextAs?(replacement) ?? replacement
+            )
         }
         self.selected = TextRange(location: selected.location + replacement.utf16.count, length: 0)
         return true
@@ -613,6 +617,19 @@ private let replaced = TextRange(location: 10, length: 4)
     #expect(outcome == .failed)
     #expect(field.text == "They is ready. More text")
     #expect(field.selected == TextRange(location: 20, length: 0))
+}
+
+/// The read-back compares UTF-16 units: a field that stores a canonically equal text in other units did not take
+/// Skald's write as written.
+@Test func aWriteReadBackInOtherUnitsFails() {
+    let field = FakeField("Le cafe est pret.", selected: TextRange(location: 0, length: 0))
+    field.storesWrittenTextAs = { _ in "e\u{0323}\u{0301}" }
+    let expected = ExpectedText(range: TextRange(location: 0, length: 17), text: "Le cafe est pret.")
+    let outcome = AccessibilityWrite.perform(
+        TextRange(location: 6, length: 1), with: "e\u{0301}\u{0323}", expected: expected, reader: field,
+        setSelectedText: field.setSelectedText, isFocused: { true }
+    )
+    #expect(outcome == .failed)
 }
 
 @Test func aWriteWhoseSelectionReadsStaleAsTheRangePutsTheCaretBackShifted() {

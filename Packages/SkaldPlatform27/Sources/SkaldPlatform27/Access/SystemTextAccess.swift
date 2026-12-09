@@ -283,7 +283,7 @@ enum AccessibilityWrite {
         // After the write, the observed selection is Skald's only when it is one a write produces.
         let left = TextAccessRules.selectionLeft(byWriting: text.utf16.count, over: range, observed: reader.selection())
         let revised = TextAccessRules.applying(text, at: range, to: expected)
-        guard reader.string(for: revised.range) == revised.text else {
+        guard reader.string(for: revised.range)?.hasSameUTF16(as: revised.text) == true else {
             finish(.abortedAfterSelecting, left: left)
             return .failed
         }
