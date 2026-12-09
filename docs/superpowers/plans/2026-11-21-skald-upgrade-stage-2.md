@@ -1,6 +1,6 @@
 # Skald Upgrade, Stage 2 (Overlay) Implementation Plan
 
-**Status:** Implemented (branch `feat/skald-overlay`, merged into `feat/skald-v1`; ships with [PR #1](https://github.com/michaelrigart/skald/pull/1)). Completed: do not run this plan again. The items under "Owed (Michael)" are still owed.
+**Status:** Implemented (branch `feat/skald-overlay`, merged into `feat/skald-v1`; ships with [PR #1](https://github.com/michaelrigart/skald/pull/1)). Completed: do not run this plan again. Michael confirmed the review-mode ruling on 2026-12-08; the other items under "Owed (Michael)" are owed before the first release.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. In this repository the `plan-run` skill runs plans and takes precedence over both.
 
@@ -1283,6 +1283,8 @@ func aWriteThatIsNotConfirmedEndsTheMode(_ outcome: ReplaceOutcome) {
 As stage 1's plan, with `build/baseline/Skald.app` (commit `d4c47fe`) against the new Release build: idle after 60 s, and after `open -a TextEdit build/memory-sample.txt` and 60 s. Four `footprint` figures, with the commits, go in the PR under "Memory".
 
 ## Owed (Michael)
+
+Moved by Michael on 2026-12-09: the probe and the hand checks are owed before the first release, not before PR #1 merges. The rulings were looked at and the review-mode wait confirmed on 2026-12-08.
 
 - **Notes' scroll lag, and Zen's by hand:** with a Debug build installed and Skald quit, focus a long scratch note and run `open /Applications/Skald.app --args --probe-scroll --drive` (hands off for about ten minutes). For Zen, in a long textarea, run it without `--drive` and scroll 20 times each with the trackpad and with a flick, then quit Skald. The ceiling is in `~/Library/Application Support/com.michaelrigart.skald/probe/scroll-lag.json`. Until then Notes' underlines stay hidden after a scroll until the next edit or caret move. The same holds for any app the controller could not measure.
 - **The spec's manual checks:** the three colours and the legend in light and dark mode; smooth trackpad scrolling in a Zen textarea, underlines never drawn off the word; review mode end to end in Notes, Zen and Slack; one pass with VoiceOver.

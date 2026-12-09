@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-20
 **Owner:** Michael Rigart
-**Status:** In progress (stages 1 and 2 merged into `feat/skald-v1`, ship with [PR #1](https://github.com/michaelrigart/skald/pull/1); one decision pending Michael under "Decided in stage 2's plan").
+**Status:** Implemented (stages 1 and 2 ship with [PR #1](https://github.com/michaelrigart/skald/pull/1)). The gate run failed, so the Claude switch stays off; stage 2's hand checks are owed before the first release (Michael, 2026-12-09).
 **Sign-off:** Michael, 2026-11-21, with the three decisions as recorded under "Decisions".
 **Builds on:** [Skald: design](2026-11-02-skald-design.md) (v1, branch `feat/skald-v1`, PR #1). Everything
 v1 specifies stays as it is unless this document changes it.
