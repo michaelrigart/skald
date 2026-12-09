@@ -397,7 +397,22 @@ private func recheck(
         let field = FakeField("They is ready.", selected: selection)
         #expect(TextAccessRules.capture(of: notes, reader: field) == nil)
         #expect(TextAccessRules.snapshot(of: notes, reader: field) == nil)
+        #expect(field.selectionInField() == nil)
     }
+}
+
+/// The user's selection read before a write is checked the same way, so the caret rule after the write never
+/// shifts a position near `Int.max`: the write goes ahead and the caret is left where the write put it.
+@Test func aWriteWithASelectionReachingPastIntMaxLeavesTheCaret() {
+    let field = FakeField("They is ready.", selected: TextRange(location: Int.max, length: 0))
+    let expected = ExpectedText(range: TextRange(location: 0, length: 14), text: "They is ready.")
+    let outcome = AccessibilityWrite.perform(
+        TextRange(location: 5, length: 2), with: "are", expected: expected, reader: field,
+        setSelectedText: field.setSelectedText, isFocused: { true }
+    )
+    #expect(outcome == .replaced)
+    #expect(field.text == "They are ready.")
+    #expect(field.selected == TextRange(location: 8, length: 0))
 }
 
 @Test func aSelectionKeepsItselfAndTakesTheParagraphsItOverlapsAsContext() {

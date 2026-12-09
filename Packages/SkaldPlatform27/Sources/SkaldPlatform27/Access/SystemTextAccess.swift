@@ -211,7 +211,7 @@ struct AXPasteJobs: PasteJobs {
         guard TextAccessRules.paragraphUnchanged(original, read: { reader.string(for: $0) }, length: { reader.length() }) else {
             return (.refused(.paragraphChanged), nil)
         }
-        let user = reader.selection()
+        let user = reader.selectionInField()
         switch reader.attemptSelect(range) {
         case .accepted: return (.requested, user)
         case .rejected: return (.rejected, user)
@@ -261,7 +261,7 @@ enum AccessibilityWrite {
         _ range: TextRange, with text: String, expected: ExpectedText, reader: some FieldReader,
         setSelectedText: (String) -> Bool, isFocused: () -> Bool
     ) -> ReplaceOutcome {
-        let user = reader.selection()
+        let user = reader.selectionInField()
         func finish(_ end: WriteEnd, left: TextRange?) {
             guard let user,
                   let target = TextAccessRules.caretTarget(user: user, replaced: range, replacementLength: text.utf16.count, end: end)

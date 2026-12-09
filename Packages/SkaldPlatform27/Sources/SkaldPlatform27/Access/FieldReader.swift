@@ -32,6 +32,12 @@ enum BoundsRead: Sendable, Equatable {
 }
 
 extension FieldReader {
+    /// The selection, only when it lies inside the field: an app can report a range near `Int.max`.
+    func selectionInField() -> TextRange? {
+        guard let selection = selection(), let total = length(), selection.fits(in: total) else { return nil }
+        return selection
+    }
+
     func boundsRead(for range: TextRange) -> BoundsRead {
         bounds(for: range).map { .found($0) } ?? .missing
     }
