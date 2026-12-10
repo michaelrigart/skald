@@ -580,6 +580,26 @@ func lifecycleEventsDropTheBackgroundPass(_ event: SchedulerEvent) {
     #expect(scheduler.handle(.snapshot(top), at: ms(3900)) == [.revalidate(top)])
 }
 
+@Test func aKeyOutsideTheWindowIsForgottenWhenTheFieldsLengthChangedAndSpelledAgainOnceAReadShowsIt() {
+    var scheduler = focusedScheduler()
+    func windowed(_ text: String, offset: Int, caret: Int, totalLength: Int) -> FieldSnapshot {
+        FieldSnapshot(field: field, text: text, offset: offset, selection: TextRange(location: caret, length: 0), totalLength: totalLength)
+    }
+    let gamma = located("gamma", at: 15_011)
+    let gammaKey = ParagraphKey(field: field, text: "gamma", position: .location(15_011), chunk: 0)
+    let spellingOfGamma = SchedulerEffect.checkSpelling(gammaKey, chunk: gamma, parent: gamma)
+
+    let before = windowed("alpha beta\ngamma", offset: 15_000, caret: 15_013, totalLength: 30_000)
+    let top = windowed("zzzz\nyyyy", offset: 0, caret: 2, totalLength: 30_001)
+    let again = windowed("alpha beta\ngamma", offset: 15_000, caret: 15_013, totalLength: 30_001)
+    _ = scheduler.handle(.snapshot(before), at: ms(700))
+    _ = scheduler.handle(.modelFinished(generation: 1), at: ms(800))
+    _ = scheduler.handle(.snapshot(top), at: ms(1500))
+    _ = scheduler.handle(.modelFinished(generation: 2), at: ms(1600))
+
+    #expect(scheduler.handle(.snapshot(again), at: ms(2300)) == [.revalidate(again), spellingOfGamma])
+}
+
 @Test func everyParagraphOfALargeFieldIsSpelledOnceWithNoCap() {
     var scheduler = focusedScheduler()
     let words = (0..<250).map { "w\($0)" }
