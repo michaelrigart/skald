@@ -119,22 +119,28 @@ Each fix restores one invariant, stated here and in its commit.
   pid is the drive's and whether the element at the point is the drive's field or lies inside it
   (equal to it, or reached from it by `AXParent`). A pure predicate decides from those answers;
   on any no the drive stops and logs why.
-- **Review mode after a write (22, 23).** *After Skald's own write, review mode moves on only
-  once the written paragraph is rechecked, and never on a list that lacks it, whatever snapshots
-  the stream drops.* On a `.replaced` accept the pipeline records a pending write: the field, the
-  written paragraph's field offset, and the read count then. While it is pending, `checked` is
-  false. The first read of that field taken after the write ends it in one of two ways. If the
-  read holds a paragraph that starts exactly at the written offset and Skald checks it (the read
-  holds the whole field, or the paragraph is the caret's; see Decision 1), the write is rechecked
-  once that paragraph has a spelling result for every chunk and no check running. Otherwise (the
-  offset lies outside the read's window or at its end, the paragraph is away from the caret in
-  a field over the read limit, or the write left no paragraph there), the read cannot show the
-  written paragraph: the pipeline drops the issues still keyed to it, whose text they no longer
-  match, and ends the write as not rechecked. Either way `IssueSnapshot.write` records it: a
-  number that only rises, and whether it was rechecked. A write that returns after the focus
-  left its field records nothing, and a focus change drops a pending write. `ReviewMode` records
-  the number at accept; at a checked snapshot with a higher one it continues if the write was
-  rechecked and closes if it was not. Its `suspended` flag goes. The 8 s wait stays as the fallback.
+- **Review mode after a write (22, 23).** *After Skald's own write, review mode moves on only once
+  the written paragraph is rechecked, and never on a list that lacks it, whatever snapshots the
+  stream drops.* On a `.replaced` accept the pipeline records the field's last write: a number one
+  higher than the last, the field, the written paragraph's field offset and the read count then. A
+  write that returns after the focus left its field records nothing, and a focus change forgets it.
+  Every snapshot carries `IssueSnapshot.write`: that number and the write's state as the newest read
+  of the field taken after the write shows it, decided again at every publish. *Pending* while no
+  such read exists, or while the read holds the written paragraph and its check has not finished;
+  `checked` is false while it is pending. *Rechecked* when the read holds a paragraph that starts
+  exactly at the written offset, holds it whole (a line break or the field's start before it, and a
+  line break or the field's end after it, inside the window), and Skald checks it (the read holds
+  the whole field, or it is the caret's paragraph; Decision 1), and that paragraph has a spelling
+  result for every chunk and no check running. *Not rechecked* when the read holds no such paragraph
+  (the offset lies outside the window or at its end, the window cuts the paragraph, the paragraph is
+  away from the caret in a field over the read limit, or the write left no paragraph there); the
+  pipeline then drops the issues still keyed to the written paragraph, whose text they no longer
+  match. Because each snapshot states the write as it stands, a later read supersedes an earlier one
+  (Decision 2) and a dropped snapshot loses nothing. `ReviewMode` records the number at accept and
+  keeps the newest snapshot it is given; at one with a higher number it closes if the write is not
+  rechecked, checked or not, goes on along that snapshot's list if the write is rechecked and the
+  snapshot is checked, and waits otherwise. Its `suspended` flag goes. The 8 s wait stays as the
+  fallback.
 - **Read window (2).** *A location key outside the read window survives a read only when the
   field's length is what it was at the read before.* `ParagraphKeys.isGone` takes the previous
   length; `IssueTracker` and `CheckScheduler`, its two callers, keep the last length per field.
@@ -178,13 +184,13 @@ Test first for each fix; each test fails with its fix reverted.
 - 21: `ScrollLagTraceTests`, the predicate's rows: another frontmost pid; the field itself; an
   element inside the field; another element of the same pid; an element of another pid.
 - 22, 23: `CheckPipelineTests`, an accept in a paragraph away from the caret with the written
-  paragraph's spelling held: `checked` stays false and the write number unchanged until it is
-  released, then it rises, rechecked; a windowed field written outside the next read's window:
-  the number rises at that read, not rechecked, and the written paragraph's other issues are gone;
-  the same, not rechecked, for a window that ends exactly at the written offset and for a write
-  that empties the field's last paragraph.
-  `ReviewModeTests`: a write and its recheck merged into one checked snapshot still advance; a
-  write not rechecked closes the mode.
+  paragraph's spelling held: `checked` stays false and the write pending until it is released, then
+  it is rechecked; a windowed field written outside the next read's window: not rechecked at that
+  read, and the written paragraph's other issues are gone; the same for a window that ends exactly
+  at the written offset or cuts the paragraph, and for a write that empties the field's last
+  paragraph. `ReviewModeTests`: a write and its recheck merged into one checked snapshot still
+  advance; a write not rechecked closes the mode, also in an unchecked snapshot; a rechecked write
+  whose newest snapshot is unchecked waits.
 - 2: `IssueTrackerTests`, a windowed read, then a read of the field with text inserted before the
   window: the out-of-window issue is dropped.
 - 18: `ClaudeTypingTests`, a request held by its engine, `resetClaude`, then a key-rejected
@@ -232,12 +238,13 @@ Test first for each fix; each test fails with its fix reverted.
    for a write outside the window, and the paragraph's stale issues go. It changes no other
    behaviour and adds no spelling work. To reverse: queue a background spelling job for the
    written key in a windowed read and keep the write pending until it ends.
-2. **An edit of the written paragraph before its recheck ends (plan review, 2026-12-10).** If
-   the user edits the written paragraph again while its recheck runs, the newer read's text
-   replaces the one the recheck was waiting for, and the write would stay pending until the 8 s
-   fallback. Options: keep waiting for the first read's text; end the write as not rechecked;
-   decide from the newest read of the field at every publish. Taken: the newest read decides,
-   by the same rule as the first (a whole, checked paragraph at the written offset), so the
-   recheck follows the paragraph's current text and review goes on once it is checked. To
-   reverse: keep the first read's chunk keys and end the write not rechecked when a newer read
-   drops them.
+2. **A later read of the field while a write is open (plan and spec review, 2026-12-10).** The
+   signed design ended the write at the first read after it. A later read can then change the
+   answer: the user edits the written paragraph again, so the recheck waits for text that is gone,
+   or the caret moves and a windowed read no longer holds the paragraph, so a stale "rechecked"
+   could carry review on along a list that lacks it. Options: end the write at the first read and
+   keep its chunk keys; end it not rechecked when a newer read drops them; state the write in every
+   snapshot as the newest read shows it. Taken: every snapshot states it (pending, rechecked, not
+   rechecked), decided again at every publish, so a later read supersedes an earlier one either way
+   and review acts on whichever snapshot reaches it. To reverse: end the write at the first read
+   after it, keep that read's chunk keys, and publish only the outcome.
