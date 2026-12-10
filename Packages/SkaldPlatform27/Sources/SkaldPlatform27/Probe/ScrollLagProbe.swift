@@ -95,15 +95,19 @@ private struct ScrollTarget: Sendable {
         if case let .found(rect) = reader.boundsRead(for: range) { rect } else { nil }
     }
 
-    /// Whether the drive's app is frontmost and the element under `point` is the field or inside it. Called on
-    /// `AXQueue` only.
-    func isDriven(at point: CGPoint) -> Bool {
+    /// Whether the drive's app is frontmost and the element under the cursor, read now, is the field or inside
+    /// it; false when the cursor cannot be read. The walk up stops at the field. Called on `AXQueue` only.
+    func isDriven() -> Bool {
+        guard let point = CGEvent(source: nil)?.location else { return false }
         var hit: AXUIElement?
         var chain: [HitElement] = []
         if AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &hit) == .success, let hit {
-            chain = [HitElement(element: AXElement(hit))]
-            while chain.count <= ScrollDriveCheck.maxDepth, let parent = chain[chain.count - 1].element.elementAttribute(kAXParentAttribute) {
-                chain.append(HitElement(element: parent))
+            var current = HitElement(element: AXElement(hit))
+            chain = [current]
+            while current.element.isSame(as: field) == false, chain.count <= ScrollDriveCheck.maxDepth,
+                  let parent = current.element.elementAttribute(kAXParentAttribute) {
+                current = HitElement(element: parent)
+                chain.append(current)
             }
         }
         return ScrollDriveCheck.onTarget(
@@ -319,7 +323,7 @@ public final class ScrollLagProbe {
         guard let source = CGEventSource(stateID: .privateState) else { return }
         let centre = CGPoint(x: frame.midX, y: frame.midY)
         let queue = queue
-        let onField: () async -> Bool = { await queue.run { driven.isDriven(at: centre) } }
+        let onField: () async -> Bool = { await queue.run { driven.isDriven() } }
         await waitForQuiet()
         guard running else { return }
         savedPointer = CGEvent(source: nil)?.location
