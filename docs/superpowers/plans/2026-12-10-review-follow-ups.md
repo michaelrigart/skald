@@ -153,22 +153,28 @@ its Design section for the task you run; the invariant there goes in the commit 
   onTarget<Element: Equatable>(frontmostPID: pid_t?, drivePID: pid_t, hitChain: [Element],
   field: Element) -> Bool }`: true only when `frontmostPID == drivePID` and the first
   `maxDepth + 1` entries of `hitChain` (the hit-tested element, then its `AXParent`s) contain
-  `field`.
+  `field`. And `struct ScrollStep: Equatable { let units: CGScrollEventUnit; let delta: Int32;
+  let scroll: Int64; let momentum: Int64 }` with `static func post(_ kind: ScrollKind, down:
+  Bool, onTarget: () async -> Bool, emit: (ScrollStep) -> Void, pause: (Duration) async -> Void)
+  async -> Bool`: the gesture's steps as today (wheel, trackpad, momentum), asking `onTarget`
+  before each `emit` and returning false, with nothing more emitted, at the first no.
 
 - [ ] **Step 1: Write the failing test** `theDriveStaysOnItsField` with rows (elements as
   `String`): frontmost pid differs → false; chain `["field"]` → true; chain `["text", "field"]`
   → true; chain of 11 others then `"field"` → false; chain `["other window", "app"]` (same pid)
-  → false; empty chain → false.
+  → false; empty chain → false. `aGestureStopsAtTheFirstEventOffItsField`, for each
+  `ScrollKind`: `onTarget` answers true once, then false; expect exactly one emitted step and
+  `post` returning false.
 - [ ] **Step 2: Run; expect FAIL** (no `ScrollDriveCheck`).
 - [ ] **Step 3: Implement.** `ScrollTarget` keeps the drive's `pid` and its field `AXElement`.
   A `ScrollTarget` method, called on `AXQueue`, builds the hit chain with
   `AXUIElementCopyElementAtPosition` on the system-wide element at the point and up to
   `maxDepth` `kAXParentAttribute` steps, and answers `ScrollDriveCheck.onTarget` with
   `AXElement.focusedApplicationPID()`, comparing elements with `CFEqual`. It is asked before the
-  click and before every single scroll event: `post(_:down:at:source:)` takes an `onTarget: ()
-  async -> Bool` and checks it before each `send`, returning false at the first no. On a no,
-  the drive logs `scroll probe: the drive left its field; stopped` on `PlatformLog.probe`,
-  posts nothing more and returns.
+  click and before every single scroll event: the probe's `post` calls `ScrollDriveCheck.post`
+  with an `emit` that builds and posts the `CGEvent` as `send` does today and a `pause` on its
+  clock. On a no, the drive logs `scroll probe: the drive left its field; stopped` on
+  `PlatformLog.probe`, posts nothing more and returns.
 - [ ] **Step 4: Run** Platform `ScrollLagTraceTests`; PASS.
 
 ### Task 4: Review mode waits for the written paragraph (22, 23)
@@ -186,7 +192,8 @@ its Design section for the task you run; the invariant there goes in the commit 
 
 **Interfaces:**
 - Produces: `public struct WriteRecheck: Sendable, Equatable { public let number: Int; public
-  let rechecked: Bool; public static let none = WriteRecheck(number: 0, rechecked: true) }`;
+  let rechecked: Bool; public init(number: Int, rechecked: Bool); public static let none =
+  WriteRecheck(number: 0, rechecked: true) }` (the public init lets `SkaldTests` build one);
   `IssueSnapshot.write: WriteRecheck`, init parameter `write: WriteRecheck = .none`;
   `ReviewMode.issuesChanged(_ issues: [Issue], checked: Bool, write: WriteRecheck) -> [Effect]`;
   `ReviewSession.snapshot(_:checked:write:sameField:)`.
@@ -203,15 +210,17 @@ its Design section for the task you run; the invariant there goes in the commit 
   `IssueTrackerTests` line 292), a checked paragraph far after the caret's window, accept its
   issue, set the text, `pass()`: `write == WriteRecheck(number: 1, rechecked: false)` and no
   issue of that paragraph is visible. Same outcome for a written paragraph inside the window but
-  away from the caret (spec Decision 1), for a write whose paragraph no longer starts at its
-  offset, and for a read window that ends exactly at the written offset.
+  away from the caret (spec Decision 1), for a caret paragraph the window cuts at its end, for a
+  write whose paragraph no longer starts at its offset, and for a read window that ends exactly
+  at the written offset.
   `aWriteInTheCaretsParagraphCompletesWithNoLaterEvent`: model checks off, the written paragraph
   is the caret's; after `pass()` and the spelling job's end, with no further event, `write ==
   WriteRecheck(number: 1, rechecked: true)` and `checked == true`.
   `aWriteThatReturnsAfterTheFocusLeftRecordsNothing`: hold the fake's `replace` (add a gate to
   `FakeTextAccess` if it has none), accept in A, focus B, release: B's snapshots are checked once
-  B is, and `write == .none`. `aFocusChangeDropsAPendingWrite`: accept in A, then focus B before
-  the read: the same outcome.
+  B is, and `write == .none`; the same with focus A → B → A while `replace` is held: A's next
+  snapshots are checked once A is, and `write == .none`. `aFocusChangeDropsAPendingWrite`:
+  accept in A, then focus B before the read: the same outcome.
 - [ ] **Step 2: Write the failing review tests** in `ReviewModeTests`:
   `aWriteAndItsRecheckMergedIntoOneSnapshotStillAdvance`: show, accept, then one
   `issuesChanged(next, checked: true, write: WriteRecheck(number: 1, rechecked: true))`, then
@@ -221,26 +230,32 @@ its Design section for the task you run; the invariant there goes in the commit 
   `SkaldTests/ReviewSessionTests` to the new contract without weakening them: the snapshot that
   stands for a completed recheck carries `WriteRecheck(number: n + 1, rechecked: true)`, where
   `n` is the number before the accept; snapshots before it carry `n`. An unchecked snapshot alone
-  no longer advances anything, so a test that asserted that asserts the new rule instead.
+  no longer advances anything, so a test that asserted that asserts the new rule instead. Keep
+  both cases of `aCheckedListBeforeTheSuspensionOrForgottenByALaterOneIsNeverUsed`: a checked
+  list with the accept's number is never used; a checked list with a higher number, then an
+  unchecked snapshot, is not used either: `finished(.replaced)` returns the 8 s wait.
 - [ ] **Step 3: Run Core `CheckPipelineTests` and `ReviewModeTests`; expect FAIL.**
 - [ ] **Step 4: Implement the pipeline side.** A `PendingWrite` (field, the written paragraph's
   field offset `issue.parent.range.location`, the written key, the chunk keys once found). On a
-  `.replaced` accept, and only if `issue.key.field` is still `currentField` when `replace`
-  returns: record it and call `receive(.edited(field))`, which dooms reads in flight and arms a
-  read. At the first `.revalidate` of that field after it: if `latest.paragraphs` has a
-  paragraph whose `range.location` equals the offset and the scheduler checks it (the snapshot
-  holds the whole field, or that paragraph is the caret's, found as `Paragraphs.around` finds
-  it), store its chunk keys; otherwise remove every issue keyed to the written paragraph (any
-  chunk) and finish it not rechecked. With keys stored, finish it rechecked once
-  `tracker.hasResults(for: keys, in:)` and no spelling or model job holds one of them, checked
-  in `publish`; the foreground and background spelling wrappers call `publish()` after they
-  clear their job, so the last job's end is seen without another event. Finishing raises
-  `write.number` by one with its outcome. `checked` is also false while a write is pending.
-  `receive(.focused)` drops it.
+  `.replaced` accept, and only if `epoch` (raised by every focus change, pause and settings update)
+  is what it was before `replace`: record it and call `receive(.edited(field))`, which dooms reads
+  in flight and arms a read. At the first `.revalidate` of that field after it: if
+  `latest.paragraphs` has a paragraph whose `range.location` equals the offset, which the read holds
+  whole (it ends before the window does, or the window ends at the field's end) and which the
+  scheduler checks (the snapshot holds the whole field, or that paragraph is the caret's, found as
+  `Paragraphs.around` finds it), store its chunk keys; otherwise remove every issue keyed to the
+  written paragraph (any chunk) and finish it not rechecked. With keys stored, finish it rechecked
+  once `tracker.hasResults(for: keys, in:)` and no spelling or model job holds one of them, checked
+  in `publish`; the foreground and background spelling wrappers call `publish()` after they clear
+  their job, so the last job's end is seen without another event. Finishing raises `write.number` by
+  one with its outcome. `checked` is also false while a write is pending. `receive(.focused)` drops
+  it.
 - [ ] **Step 5: Implement the review side.** `ReviewMode` keeps the last `write` it saw and the
   number at accept; `suspended` and its comment go. In `.applying`, a checked snapshot with a
-  higher number stores its outcome (the issues if rechecked, else a close); `finished(.replaced)`
-  uses it. In `.awaiting`, such a snapshot shows the nearest issue if rechecked, else closes.
+  higher number stores its outcome (the issues if rechecked, else a close), and a later
+  unchecked snapshot drops it; `finished(.replaced)` uses a stored outcome, else waits as today
+  and takes the next checked snapshot whose number is above the accept's. In `.awaiting`, such
+  a snapshot shows the nearest issue if rechecked, else closes.
   `ReviewSession.snapshot` and `OverlayController.received` pass `new.write` through, and the
   overlay's comment about the 8 s fallback says the recheck now survives coalescing.
 - [ ] **Step 6: Run** Core `CheckPipelineTests`, `ReviewModeTests`, `IssueTrackerTests`, and App
