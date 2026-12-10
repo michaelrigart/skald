@@ -415,15 +415,16 @@ final class PasteWriter {
     @discardableResult
     func fieldChanged(_ field: FieldID) async -> PasteboardSwap.Restoration? {
         guard let waiting = pending[field] else { return nil }
+        let read = await waiting.target.read()
+        if read == .expected { waiting.markShown() }
+        guard pending[field] === waiting else { return nil }
         guard waiting.swap.holdsStage else {
             pending[field] = nil
             waiting.resolve(.leftAlone)
             PlatformLog.access.notice("pending restore: \(field.app, privacy: .public): the clipboard changed since the paste, left alone")
             return .leftAlone
         }
-        let read = await waiting.target.read()
-        if read == .expected { waiting.markShown() }
-        guard pending[field] === waiting, read == .expected else { return nil }
+        guard read == .expected else { return nil }
         pending[field] = nil
         let restoration = waiting.swap.restore()
         waiting.resolve(restoration)
