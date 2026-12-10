@@ -4,11 +4,11 @@
 **Status:** In progress
 **Sign-off:** pending
 **Branch:** `fix/merged-range-review-followups`, from `main` at 1b86d62 (the merge of PR #1)
-**Size:** about 170 lines of non-test code (added plus deleted): the review-mode recheck count
-(about 45, in `CheckPipeline.swift`, `ReviewMode.swift`, `OverlayController.swift`), the panel's
+**Size:** about 180 lines of non-test code (added plus deleted): the review-mode recheck count
+(about 55, in `CheckPipeline.swift`, `ReviewMode.swift`, `OverlayController.swift`), the panel's
 two apps (about 30, `EngineRouter.swift`, `PanelSession.swift`, `CompositionRoot.swift`), the
 scroll probe's target check (about 25), the read-window rule (about 15), the card's alternatives
-(about 15), the concealed clipboard (about 10), the Claude key generation (about 6), the eval set
+(about 15), the concealed clipboard (about 12), the Claude key generation (about 6), the eval set
 (about 6), the paste notice (about 3), the Studio URL (about 3). Estimated from a reading of each
 file at 1b86d62.
 
@@ -30,16 +30,18 @@ that names the Claude opt-in. One increment, no stops, no dependencies.
   and a concealed clipboard item is never read.
 - **Done when.**
   1. The PR carries the triage table below, every finding with its verdict and evidence.
-  2. 16: tests show the panel offers only This Mac when either the app frontmost at the press or
-     the captured field's app is This Mac only, also when one of them becomes so while the panel
-     is open.
+  2. 16: tests show the panel opens offering only This Mac when either the app frontmost at the
+     press or the captured field's app is This Mac only, and that when one of them becomes so
+     while the panel is open, its next remote request is refused with This Mac as the only
+     alternative.
   3. 7/14: a test shows that for a concealed and for a transient item Skald's data read is called
      0 times and staging the fix is refused.
   4. 21: a test shows the drive's target check refuses a changed frontmost app and a point over
      an element that is not the field or inside it, the same app's other window included; one
      look at a Debug build (Check by hand) shows the drive stops after a switch to Finder.
   5. 22, 23: tests show that after Skald's own write review mode moves on only once the written
-     paragraph is rechecked, also when the stream keeps only the newest snapshot.
+     paragraph is rechecked, also when the stream keeps only the newest snapshot, and closes
+     when no read can recheck it.
   6. 2, 13, 18, 24, 8, 9: each has a test that fails on `main` and passes with its fix.
   7. The PR rules on 6 and 25, and on each finding that does not hold, with its evidence.
   8. Core, Platform and App suites, the script tests and actionlint pass on the final commit;
@@ -109,24 +111,27 @@ Each fix restores one invariant, stated here and in its commit.
   Skald.* `PasteboardSwap.init` takes the per-type data read as a parameter (the pasteboard's by
   default), checks an item's types first, and reads nothing from an item that carries a
   never-replayed type; `canRestoreFaithfully` is false for it and `stage` refuses. The probe's
-  paste path uses the same type, so it is covered too.
+  paste path uses the same type, so it is covered too. The panel's clipboard text already checks
+  the types before it reads (`SystemClipboard.text`, tested in `SystemClipboardTests`); it takes
+  its list of never-replayed types from `PasteboardSwap`, so the list is defined once.
 - **Scroll probe (21, Debug only).** *Synthetic input goes only to the field the drive started
   on.* Before the click and before each gesture, a check on AXQueue asks whether the frontmost
   pid is the drive's and whether the element at the point is the drive's field or lies inside it
   (equal to it, or reached from it by `AXParent`). A pure predicate decides from those answers;
   on any no the drive stops and logs why.
 - **Review mode after a write (22, 23).** *After Skald's own write, review mode moves on only
-  once the written paragraph is rechecked, whatever snapshots the stream drops.* On a `.replaced`
-  accept the pipeline records a pending write: the field, the written paragraph's field offset,
-  and the read count then. While it is pending, `checked` is false. A later read of that field
-  ends it in one of two ways. If the read's window covers the offset, the write is rechecked once
-  the paragraph there has a spelling result for every chunk and no check running. If it does not
-  (a field over the read limit, written far from the caret), nothing there will be checked: the
-  pipeline drops the issues still keyed to the written paragraph, whose text they no longer match,
-  and the write counts as rechecked at that read. Either way `IssueSnapshot.rechecks`, a count
-  that only rises, goes up by one. A focus change drops the pending write. `ReviewMode` records the count at accept and continues when a
-  checked snapshot carries a higher one; its `suspended` flag goes. The 8 s wait stays as the
-  fallback.
+  once the written paragraph is rechecked, and never on a list that lacks it, whatever snapshots
+  the stream drops.* On a `.replaced` accept the pipeline records a pending write: the field, the
+  written paragraph's field offset, and the read count then. While it is pending, `checked` is
+  false. A later read of that field ends it in one of two ways. If the read's window covers the
+  offset, the write is rechecked once the paragraph there has a spelling result for every chunk
+  and no check running. If it does not (a field over the read limit, written far from the
+  caret), nothing there can be checked: the pipeline drops the issues still keyed to the written
+  paragraph, whose text they no longer match, and ends the write as not rechecked. Either way
+  `IssueSnapshot.write` records it: a number that only rises, and whether it was rechecked. A
+  focus change drops the pending write. `ReviewMode` records the number at accept; at a checked
+  snapshot with a higher one it continues if the write was rechecked and closes if it was not.
+  Its `suspended` flag goes. The 8 s wait stays as the fallback.
 - **Read window (2).** *A location key outside the read window survives a read only when the
   field's length is what it was at the read before.* `ParagraphKeys.isGone` takes the previous
   length; `IssueTracker` and `CheckScheduler`, its two callers, keep the last length per field.
@@ -164,16 +169,17 @@ Test first for each fix; each test fails with its fix reverted.
 
 - 16: `EngineRouterTests`, every pair of This Mac only and On for the two apps, and nil for each;
   `PanelSessionTests`, a session opened with both apps on whose frontmost app is then set to This
-  Mac only: the next request is refused as kept on This Mac.
+  Mac only: the next remote request is refused as kept on This Mac, with only This Mac offered.
 - 7/14: `PasteboardSwapTests`, for each never-replayed type, an item with it and `.string`: the
   injected read is never called, `canRestoreFaithfully` is false, `stage` returns `.unrestorable`.
 - 21: `ScrollLagTraceTests`, the predicate's rows: another frontmost pid; the field itself; an
   element inside the field; another element of the same pid; an element of another pid.
 - 22, 23: `CheckPipelineTests`, an accept in a paragraph away from the caret with the written
-  paragraph's spelling held: `checked` stays false and `rechecks` unchanged until it is released;
-  a windowed field written outside the next read's window: `rechecks` rises at that read and the
-  written paragraph's other issues are gone.
-  `ReviewModeTests`, a suspension and a recheck merged into one checked snapshot still advance.
+  paragraph's spelling held: `checked` stays false and the write number unchanged until it is
+  released, then it rises, rechecked; a windowed field written outside the next read's window:
+  the number rises at that read, not rechecked, and the written paragraph's other issues are gone.
+  `ReviewModeTests`: a write and its recheck merged into one checked snapshot still advance; a
+  write not rechecked closes the mode.
 - 2: `IssueTrackerTests`, a windowed read, then a read of the field with text inserted before the
   window: the out-of-window issue is dropped.
 - 18: `ClaudeTypingTests`, a request held by its engine, `resetClaude`, then a key-rejected
@@ -192,15 +198,17 @@ Test first for each fix; each test fails with its fix reverted.
   first release cover it end to end.
 - Dropping out-of-window issues on a length change lowers the count in fields over 20,000
   characters while typing; they return when the caret brings their paragraph into the window.
+  In such a field, accepting a fix more than 5,000 characters from the caret closes review mode.
 - 21 cannot be shown end to end by a unit test: Check by hand, with a Debug build.
 
 ## Rejected alternatives
 
 - 16: the captured app's policy alone; one app fixed at opening; capturing the focus lookup before
-  reading the frontmost app.
+  reading the frontmost app; refreshing an open panel's picker when a mode changes (today a
+  refused request offers the alternatives, as for one app).
 - 22, 23: fixing 22 alone and leaving 23 to the 8 s wait; carrying the written paragraph's other
-  issues across the write; a separate snapshot flag for review mode; waiting out the 8 s when no
-  read covers the write.
+  issues across the write; a separate snapshot flag for review mode; counting a write no read
+  covers as rechecked; waiting out the 8 s for it; a read centred on the written offset.
 - 2: shifting out-of-window offsets by the length change.
 - 8: building the URL with `URLComponents` and keeping the query.
 - 21: comparing the pid and the field's frame only.
