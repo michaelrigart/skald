@@ -124,16 +124,17 @@ Each fix restores one invariant, stated here and in its commit.
   the stream drops.* On a `.replaced` accept the pipeline records a pending write: the field, the
   written paragraph's field offset, and the read count then. While it is pending, `checked` is
   false. The first read of that field taken after the write ends it in one of two ways. If the
-  read holds a paragraph that starts exactly at the written offset, the write is rechecked once
-  that paragraph has a spelling result for every chunk and no check running. Otherwise (the
-  offset lies outside the read's window or at its end, in a field over the read limit, or the
-  write left no paragraph there), the read cannot show the written paragraph: the pipeline drops
-  the issues still keyed to it, whose text they no longer match, and ends the write as not
-  rechecked. Either way
-  `IssueSnapshot.write` records it: a number that only rises, and whether it was rechecked. A
-  focus change drops the pending write. `ReviewMode` records the number at accept; at a checked
-  snapshot with a higher one it continues if the write was rechecked and closes if it was not.
-  Its `suspended` flag goes. The 8 s wait stays as the fallback.
+  read holds a paragraph that starts exactly at the written offset and Skald checks it (the read
+  holds the whole field, or the paragraph is the caret's; see Decision 1), the write is rechecked
+  once that paragraph has a spelling result for every chunk and no check running. Otherwise (the
+  offset lies outside the read's window or at its end, the paragraph is away from the caret in
+  a field over the read limit, or the write left no paragraph there), the read cannot show the
+  written paragraph: the pipeline drops the issues still keyed to it, whose text they no longer
+  match, and ends the write as not rechecked. Either way `IssueSnapshot.write` records it: a
+  number that only rises, and whether it was rechecked. A write that returns after the focus
+  left its field records nothing, and a focus change drops a pending write. `ReviewMode` records
+  the number at accept; at a checked snapshot with a higher one it continues if the write was
+  rechecked and closes if it was not. Its `suspended` flag goes. The 8 s wait stays as the fallback.
 - **Read window (2).** *A location key outside the read window survives a read only when the
   field's length is what it was at the read before.* `ParagraphKeys.isGone` takes the previous
   length; `IssueTracker` and `CheckScheduler`, its two callers, keep the last length per field.
@@ -219,3 +220,15 @@ Test first for each fix; each test fails with its fix reverted.
 - 8: building the URL with `URLComponents` and keeping the query.
 - 21: comparing the pid and the field's frame only.
 - 25: a check of the physical key at press time.
+
+## Decisions made without you
+
+1. **A written paragraph Skald will not spell (plan review, 2026-12-10).** In a field over the read
+   limit, the scheduler spells only the caret's paragraph (`CheckScheduler.queuedChunks` returns
+   nothing for a windowed read), so a write to another paragraph in the window would never get
+   its recheck, and review would wait out the 8 s fallback as the signed design read. Options:
+   wait out the 8 s; queue spelling for the written paragraph in a windowed read; end the write
+   as not rechecked at that read. Taken: end it as not rechecked, so review closes at once, as
+   for a write outside the window, and the paragraph's stale issues go. It changes no other
+   behaviour and adds no spelling work. To reverse: queue a background spelling job for the
+   written key in a windowed read and keep the write pending until it ends.
