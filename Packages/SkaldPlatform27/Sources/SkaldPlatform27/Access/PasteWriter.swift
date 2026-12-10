@@ -279,10 +279,14 @@ struct QueuedPasteTarget<Jobs: PasteJobs>: PasteTarget {
 final class PendingRestore {
     let swap: PasteboardSwap
     let target: any PasteTarget
-    /// Set by the `fieldChanged` call that found the field showing the paste: what the clipboard restore found.
+    /// Set by any `fieldChanged` read that found the field showing the paste, whoever then owns the restore.
+    private(set) var shown = false
+    /// What happened to the clipboard, set by the call that restored it or found it changed.
     private(set) var restoration: PasteboardSwap.Restoration?
 
-    var shown: Bool { restoration != nil }
+    func markShown() {
+        shown = true
+    }
 
     func resolve(_ restoration: PasteboardSwap.Restoration) {
         self.restoration = restoration
@@ -392,11 +396,9 @@ final class PasteWriter {
                     pending[field] = waiting
                     await fieldChanged(field)
                     report.kept = pending[field] === waiting
-                    if waiting.shown {
-                        shown = true
-                        report.restoration = waiting.restoration
-                        report.confirmedAfter = clock.now() - postedAt
-                    }
+                    report.restoration = waiting.restoration
+                    shown = waiting.shown
+                    if shown { report.confirmedAfter = clock.now() - postedAt }
                 }
                 input = .proof(shown: shown)
             case .finish(let outcome):
@@ -415,10 +417,12 @@ final class PasteWriter {
         guard let waiting = pending[field] else { return nil }
         guard waiting.swap.holdsStage else {
             pending[field] = nil
+            waiting.resolve(.leftAlone)
             PlatformLog.access.notice("pending restore: \(field.app, privacy: .public): the clipboard changed since the paste, left alone")
             return .leftAlone
         }
         let read = await waiting.target.read()
+        if read == .expected { waiting.markShown() }
         guard pending[field] === waiting, read == .expected else { return nil }
         pending[field] = nil
         let restoration = waiting.swap.restore()

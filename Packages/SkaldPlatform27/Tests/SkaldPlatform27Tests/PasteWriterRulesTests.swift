@@ -771,6 +771,31 @@ private func unconfirmedWrite(_ clock: TestClock, _ paste: PasteWriter, _ target
     #expect(target.carets == [.confirmed])
 }
 
+@MainActor @Test func aNoticeThatFindsTheClipboardCopiedDuringTheWritersCheckStillFinishesReplaced() async throws {
+    let clock = TestClock()
+    let pasteboard = clipboard(holding: "old content")
+    defer { pasteboard.releaseGlobally() }
+    let target = FakeTarget()
+    let answer = Mutex<PastePlan.Read>(.other)
+    let reads = Mutex(0)
+    let name = pasteboard.name
+    target.readAnswer = { answer.withLock { $0 } }
+    let paste = writer(clock, pasteboard)
+    target.onRead = {
+        let number = reads.withLock { $0 += 1; return $0 }
+        if number == 1 { answer.withLock { $0 = .expected } }
+        if number == 2 {
+            let copied = NSPasteboard(name: name)
+            copied.clearContents()
+            copied.setString("copied since", forType: .string)
+            await paste.fieldChanged(slack)
+        }
+    }
+    #expect(try await unconfirmedWrite(clock, paste, target) == .replaced)
+    #expect(held(pasteboard) == "copied since")
+    #expect(target.carets == [.confirmed])
+}
+
 @MainActor @Test func aPasteThatLandsOnAnotherParagraphKeepsTheFixUntilTheFieldShowsIt() async throws {
     let clock = TestClock()
     let pasteboard = clipboard(holding: "old content")
