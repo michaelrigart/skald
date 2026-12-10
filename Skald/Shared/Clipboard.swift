@@ -1,4 +1,5 @@
 import AppKit
+import SkaldPlatform27
 
 /// The one way the overlay and the panel put text on the clipboard, and only when the user presses Copy.
 protocol Clipboard {
@@ -7,14 +8,10 @@ protocol Clipboard {
 
 /// The general pasteboard, written as an ordinary copy the user asked for.
 final class SystemClipboard: Clipboard {
-    private static let privateTypes: Set<NSPasteboard.PasteboardType> = [
-        NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"), NSPasteboard.PasteboardType("org.nspasteboard.TransientType"),
-    ]
-
     /// The clipboard's text for the panel when no field was captured, or nil when there is none or another
     /// app marked it concealed or transient, as password managers do.
     static func text(from pasteboard: NSPasteboard = .general) -> String? {
-        guard !(pasteboard.types ?? []).contains(where: privateTypes.contains) else { return nil }
+        guard !(pasteboard.types ?? []).contains(where: ClipboardMarkers.neverReplayed.contains) else { return nil }
         return pasteboard.string(forType: .string)
     }
 
