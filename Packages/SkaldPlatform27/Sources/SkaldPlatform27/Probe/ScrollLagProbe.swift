@@ -98,11 +98,10 @@ private struct ScrollTarget: Sendable {
         if case let .found(rect) = reader.boundsRead(for: range) { rect } else { nil }
     }
 
-    /// Whether the drive's app is frontmost, the cursor, read now, is still at `point`, where the probe posts,
+    /// Whether the drive's app is frontmost, the cursor, read last, is still at `point`, where the probe posts,
     /// and the element there is the field or inside it; false when the cursor cannot be read. The walk up stops
     /// at the field. Called on `AXQueue` only.
     func isDriven(at point: CGPoint) -> Bool {
-        let cursor = CGEvent(source: nil)?.location
         var hit: AXUIElement?
         var chain: [HitElement] = []
         if AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &hit) == .success, let hit {
@@ -114,9 +113,10 @@ private struct ScrollTarget: Sendable {
                 chain.append(current)
             }
         }
+        let frontmostPID = AXElement.focusedApplicationPID()
+        let cursor = CGEvent(source: nil)?.location
         return ScrollDriveCheck.onTarget(
-            frontmostPID: AXElement.focusedApplicationPID(), drivePID: pid, hitChain: chain, field: HitElement(element: field),
-            cursor: cursor, point: point
+            frontmostPID: frontmostPID, drivePID: pid, hitChain: chain, field: HitElement(element: field), cursor: cursor, point: point
         )
     }
 }
