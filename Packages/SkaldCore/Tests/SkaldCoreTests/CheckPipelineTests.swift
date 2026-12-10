@@ -1224,6 +1224,22 @@ extension CheckPipelineTests {
         #expect(await rig.pipeline.lastPublished.write == recheck(issue, .notRechecked))
     }
 
+    @Test func anUndoIsModelCheckedAgain() async throws {
+        let rig = Rig(makeSettings(), engine: .correcting(["teh": "the"], gated: true), guesses: tehGuesses)
+        await rig.focus(sawTeh, caret: 3)
+        rig.pass()
+        await rig.engine.waitForRequests(1)
+        let issue = try #require(await rig.visible().first { $0.source == .spelling })
+        #expect(await rig.pipeline.accept(issue.id) == .replaced)
+
+        await rig.engine.release(0)
+        await rig.pipeline.drain()
+        await rig.engine.open()
+        await rig.pipeline.receive(.edited(fieldA))
+        await rig.check()
+        #expect(await rig.engine.texts == [sawTeh, sawTeh])
+    }
+
     @Test func anUndoAfterAReadInAnotherWindowIsCheckedAgain() async throws {
         let text = firstLine + "\n" + thread(21_000)
         let rig = rigWithSpelling()
@@ -1271,6 +1287,41 @@ extension CheckPipelineTests {
         await rig.access.releaseSnapshot(0)
         await rig.pipeline.drain()
         #expect(await rig.pipeline.lastPublished.write == recheck(issue, .pending))
+    }
+
+    @Test func aNilReadBeforeTheAcceptDecidesNothing() async throws {
+        let rig = rigWithSpelling()
+        await rig.focus(sawTeh, caret: 3)
+        await rig.check()
+        let issue = try #require(await rig.visible().first)
+        await rig.access.removeField(fieldA)
+        await rig.pipeline.receive(.caretMoved(fieldA))
+        await rig.check()
+        #expect(await rig.pipeline.lastPublished.write == .none)
+
+        await rig.access.set(sawTeh, caret: 3, in: fieldA)
+        #expect(await rig.pipeline.accept(issue.id) == .replaced)
+        let replacement = try #require(await rig.access.replacements.last)
+        await rig.access.set(rewritten(sawTeh, by: replacement), caret: 3, in: fieldA)
+        await rig.check()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .rechecked))
+        #expect(await rig.pipeline.lastPublished.checked == true)
+    }
+
+    @Test func aSuccessfulReadAfterANilOneDecides() async throws {
+        let rig = rigWithSpelling()
+        await rig.focus(sawTeh, caret: 3)
+        await rig.check()
+        let (issue, after) = try await acceptFirstIssue(of: sawTeh, in: sawTeh, rig)
+        await rig.access.removeField(fieldA)
+        await rig.check()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .notRechecked))
+
+        await rig.access.set(after, caret: 3, in: fieldA)
+        await rig.pipeline.receive(.caretMoved(fieldA))
+        await rig.check()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .rechecked))
+        #expect(await rig.pipeline.lastPublished.checked == true)
     }
 
     @Test func aWriteAwayFromTheCaretIsCheckedOnlyOnceItsParagraphIs() async throws {

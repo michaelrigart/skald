@@ -316,6 +316,20 @@ private func focusedScheduler() -> CheckScheduler {
     ])
 }
 
+@Test func aForgetDuringTheModelCheckWinsOverItsFinish() {
+    var scheduler = focusedScheduler()
+    let s = snapshot("They is ready", caret: 4)
+    let paragraph = whole("They is ready")
+    _ = scheduler.handle(.snapshot(s), at: ms(700))
+    _ = scheduler.handle(.forget([key("They is ready")]), at: ms(800))
+    #expect(scheduler.handle(.modelFinished(generation: 1), at: ms(900)).isEmpty)
+    #expect(scheduler.handle(.snapshot(s), at: ms(1600)) == [
+        .revalidate(s),
+        .checkSpelling(key("They is ready"), chunk: paragraph, parent: paragraph),
+        .checkModel(key("They is ready"), chunk: paragraph, parent: paragraph, generation: 2),
+    ])
+}
+
 @Test func onlyTheNewestRememberedKeysAreKept() {
     var scheduler = CheckScheduler(remember: 2)
     _ = scheduler.handle(.field(.focused(field)), at: ms(0))

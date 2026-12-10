@@ -28,6 +28,7 @@ public struct CheckScheduler: Sendable {
     private struct RunningCheck: Sendable {
         let key: ParagraphKey
         let generation: Int
+        var forgotten = false
     }
 
     private struct RecentKeys: Sendable {
@@ -102,7 +103,7 @@ public struct CheckScheduler: Sendable {
             return check(snapshot)
         case .modelFinished(let generation):
             guard let finished = running, finished.generation == generation else { return [] }
-            modelChecked.insert(finished.key)
+            if !finished.forgotten { modelChecked.insert(finished.key) }
             return advance()
         case .modelFailed(let generation):
             guard running?.generation == generation else { return [] }
@@ -112,6 +113,7 @@ public struct CheckScheduler: Sendable {
             return advanceBackground()
         case .forget(let keys):
             modelChecked.remove(keys)
+            if let running, keys.contains(running.key) { self.running?.forgotten = true }
             spellChecked.subtract(keys)
             spelledOnlyInBackground.subtract(keys)
             return []
