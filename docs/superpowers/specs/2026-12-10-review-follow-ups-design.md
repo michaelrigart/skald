@@ -115,11 +115,13 @@ Each fix restores one invariant, stated here and in its commit.
   paste path uses the same type, so it is covered too. The panel's clipboard text already checks
   the types before it reads (`SystemClipboard.text`, tested in `SystemClipboardTests`); it takes
   its list of never-replayed types from `PasteboardSwap`, so the list is defined once.
-- **Scroll probe (21, Debug only).** *Synthetic input goes only to the field the drive started
-  on.* Before the click and before each gesture, a check on AXQueue asks whether the frontmost
-  pid is the drive's and whether the element at the point is the drive's field or lies inside it
-  (equal to it, or reached from it by `AXParent`). A pure predicate decides from those answers;
-  on any no the drive stops and logs why.
+- **Scroll probe (21, Debug only).** *Synthetic input goes only to the field the drive started on.*
+  Before the click and before every scroll event, a check on AXQueue reads the cursor and asks
+  whether it is still within 1 pt of the point the probe posts at (a posted event goes to the window
+  under the cursor), whether the frontmost pid is the drive's, and whether the element at the point
+  is the drive's field or lies inside it (equal to it, or reached from it by at most 10 `AXParent`
+  steps, the walk stopping at the field). A pure predicate decides from those answers; on any no the
+  drive stops, logs why and posts nothing more.
 - **Review mode after a write (22, 23).** *After Skald's own write, review mode moves on only once
   the written paragraph is rechecked, and never on a list that lacks it, whatever snapshots the
   stream drops.* On a `.replaced` accept the pipeline records the field's last write: the accepted
@@ -159,13 +161,15 @@ Each fix restores one invariant, stated here and in its commit.
   `IssueCardModel.survives(visible:in:)` becomes `received(_:in:)`, which takes the snapshot's
   issues, decides survival as today and updates a ready card's alternatives from its issue; the
   overlay's per-snapshot `cards.retain` calls it.
-- **Paste notice (13).** *Every paste that lands is seen by a read or by a notice handled after
-  its restore is registered.* After registering the pending restore, the writer runs
-  `fieldChanged(field)` once.
+- **Paste notice (13).** *Every paste that lands is seen by a read or by a notice handled after its
+  restore is registered.* After registering the pending restore, the writer runs
+  `fieldChanged(field)` once; a paste that this check finds in place finishes as replaced, not
+  unconfirmed, so the card never says the clipboard holds the fix after Skald restored it.
 - **Studio URL (8).** `StudioEndpoint.isConfigured` is false for a URL with a query or fragment.
 - **Eval set (9).** An empty set is a usage error, exit 2, from a helper beside
   `EvalOutputFiles.requireFresh`.
-- **README (20).** The summary line says checking runs on the Mac unless Claude is turned on.
+- **README (20).** The summary line says checking runs on the Mac unless Claude is turned on or a
+  Mac Studio is set up (Decision 7).
 
 ## Rulings
 
@@ -188,9 +192,12 @@ Test first for each fix; each test fails with its fix reverted.
   `PanelSessionTests`, a session opened with both apps on whose frontmost app is then set to This
   Mac only: the next remote request is refused as kept on This Mac, with only This Mac offered.
 - 7/14: `PasteboardSwapTests`, for each never-replayed type, an item with it and `.string`: the
-  injected read is never called, `canRestoreFaithfully` is false, `stage` returns `.unrestorable`.
+  injected read is never called, `canRestoreFaithfully` is false, `stage` returns `.unrestorable`;
+  `SystemClipboardTests`, a plain item followed by a concealed one: the panel gets no text.
 - 21: `ScrollLagTraceTests`, the predicate's rows: another frontmost pid; the field itself; an
-  element inside the field; another element of the same pid; an element of another pid.
+  element inside the field; another element of the same pid; an element of another pid; the field at
+  the 11th and the 12th place of the chain; no cursor; a cursor 2 pt off on either axis, and 1 pt
+  off. A gesture stops at the first event the check refuses.
 - 22, 23: `CheckPipelineTests`, an accept in a paragraph away from the caret with the written
   paragraph's spelling held: `checked` stays false and the write pending until it is released, then
   it is rechecked; a windowed field written outside the next read's window: not rechecked; not
@@ -210,8 +217,8 @@ Test first for each fix; each test fails with its fix reverted.
   answer: the status shows no trouble and the next paragraph is asked.
 - 24: `CardOutcomeTests`, an open ready card given a snapshot whose issue with the same id has
   fewer alternatives: it shows only those and copies no withdrawn one.
-- 13: `PasteWriterRulesTests`, a read hook that delivers the paste notice before the writer
-  resumes: the clipboard is restored.
+- 13: `PasteWriterRulesTests`, a read hook that delivers the paste notice before the writer resumes:
+  the clipboard is restored and the write's outcome is replaced.
 - 8: `StudioEngineTests` or the settings tests, rows with a query and with a fragment.
 - 9: `EvalOutputFilesTests`, an empty and a whitespace-only set.
 
@@ -308,3 +315,10 @@ Test first for each fix; each test fails with its fix reverted.
    holds 22/23 (the plan's Task 4 with its Step 7) on its own branch, stacked on 1 (see Increments).
    The Mandate's increments line stays as signed. To reverse: merge increment 2's commits into
    increment 1's branch.
+7. **The README's summary line (final review, 2026-12-10).** The interview chose a summary line that
+   names the Claude opt-in, and the Design said checking runs on the Mac unless Claude is turned on.
+   But once a Mac Studio is set up, the panel's text goes to that server, which may be any Ollama or
+   OpenAI-compatible address; the README's Features list already says so. Options: keep the line as
+   chosen; or name the Studio too. Taken: name it, "on your Mac unless you turn on Claude or set up
+   a Mac Studio", since the line is a privacy claim and must hold for every setting; it still names
+   the Claude opt-in. To reverse: drop the Studio clause.
