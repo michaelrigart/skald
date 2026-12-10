@@ -4,12 +4,14 @@ import Foundation
 /// paragraph has been spelled again.
 public struct WriteRecheck: Sendable, Equatable {
     public enum State: Sendable, Equatable {
-        /// No read shows the written paragraph yet, or its check has not finished.
+        /// No read shows the written paragraph yet, or Skald still has work on it: a check running or queued, or a read
+        /// owed that may check it again.
         case pending
         /// The newest read holds the written paragraph, exactly as written, and it has a result for every chunk.
         case rechecked
-        /// No read can show the written paragraph: the focus left the field, the field could not be read, or the
-        /// newest read does not hold the paragraph as written.
+        /// The written paragraph will not be rechecked: the focus left the field, the field could not be read, the
+        /// newest read does not hold the paragraph as written or Skald does not check it there, or Skald has finished
+        /// with it without a result for every chunk.
         case notRechecked
     }
 
@@ -845,8 +847,8 @@ public actor CheckPipeline {
         return tracker.hasResults(for: keys, in: field) && !modelJobs.values.contains { keys.contains($0.key) }
     }
 
-    /// The last write's state, decided from the current state alone: the newest read of its field and the checks of
-    /// the paragraph that read holds. Nothing here changes anything.
+    /// The last write's state, decided from the current state alone: the newest read of its field, the checks of the
+    /// paragraph that read holds and the read owed. Nothing here changes anything.
     private func writeRecheck() -> WriteRecheck {
         guard let write = lastWrite else { return .none }
         return WriteRecheck(issue: write.issue, state: writeState(write))

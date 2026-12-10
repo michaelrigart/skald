@@ -1497,12 +1497,41 @@ extension CheckPipelineTests {
 
     // MARK: A recheck cut short
 
-    @Test func aRerouteWhileTheWrittenParagraphIsSpelledKeepsItPending() async throws {
-        let settings = makeSettings(model: false)
-        let rig = Rig(settings, guesses: tehGuesses)
+    private static let rerouted = makeSettings(model: false)
+    private static let frenchOff: Settings = {
+        var settings = makeSettings(model: false)
+        settings.typingChecks[.fr] = false
+        return settings
+    }()
+
+    @Test(arguments: [rerouted, frenchOff])
+    func aRerouteWhileTheWrittenParagraphIsSpelledKeepsItPending(_ settings: Settings) async throws {
+        let rig = rigWithSpelling()
         let issue = try await holdTheRecheckOfAWrite(rig)
         await rig.update(settings)
         await rig.spelling.release(sawThe)
+        await rig.pipeline.drain()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .pending))
+        #expect(await rig.pipeline.lastPublished.checked == false)
+
+        await rig.check()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .rechecked))
+        #expect(await rig.pipeline.lastPublished.checked == true)
+    }
+
+    @Test func aRerouteWhileAWrittenParagraphAwayFromTheCaretIsSpelledKeepsItPending() async throws {
+        let rig = rigWithSpelling()
+        await rig.focus(twoLines, caret: 3)
+        await rig.check()
+        let (issue, after) = try await acceptFirstIssue(of: secondLine, in: twoLines, rig)
+        let written = try #require(after.components(separatedBy: "\n").last)
+        await rig.access.set(after, caret: 3, in: fieldA)
+        await rig.spelling.hold(written)
+        rig.pass()
+        await rig.spelling.waitForCalls(of: written, 1)
+
+        await rig.update(Self.rerouted)
+        await rig.spelling.release(written)
         await rig.pipeline.drain()
         #expect(await rig.pipeline.lastPublished.write == recheck(issue, .pending))
         #expect(await rig.pipeline.lastPublished.checked == false)
