@@ -288,12 +288,14 @@ its Design section for the task you run; the invariant there goes in the commit 
   scheduler checks (the snapshot holds the whole field, or it is the caret's paragraph, found as
   `Paragraphs.around` finds it). None: answer `.notRechecked`, and the first time, drop the recorded
   ids the way `apply(.revalidate)` drops issues: `tracker.remove` for each still present, then
-  `send(.forget(keys))` with their keys, so the scheduler checks that text again when a read shows
-  it; set `cleaned`; never anything else. Found: `.rechecked` once `tracker.hasResults` holds for
-  each of its chunk keys and no spelling or model job holds one, else `.pending`. `publish` sets
-  `write = WriteRecheck(issue: lastWrite?.issue, state:)` (`.none` with no `LastWrite`), and
-  `checked` is also false while it is `.pending`. The foreground and background spelling wrappers
-  call `publish()` after they clear their job, so the last job's end is seen without another event.
+  `send(.forget(keys))` with every chunk key of the paragraph before the write (the written key with
+  each chunk index of `Paragraphs.chunks(issue.parent)`, recorded in the `LastWrite` at accept), so
+  the scheduler checks that text again when a read shows it, the accepted issue's own key included;
+  set `cleaned`; never anything else. Found: `.rechecked` once `tracker.hasResults` holds for each
+  of its chunk keys and no spelling or model job holds one, else `.pending`. `publish` sets `write =
+  WriteRecheck(issue: lastWrite?.issue, state:)` (`.none` with no `LastWrite`), and `checked` is
+  also false while it is `.pending`. The foreground and background spelling wrappers call
+  `publish()` after they clear their job, so the last job's end is seen without another event.
 - [ ] **Step 5: Implement the review side.** `ReviewMode` keeps the newest snapshot it is given
   (issues, checked, write) and the id it accepted; `suspended` and its comment go. Only a snapshot
   whose `write.issue` is the accepted id decides: `.notRechecked` closes, checked or not;
