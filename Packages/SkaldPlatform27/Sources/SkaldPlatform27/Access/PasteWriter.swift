@@ -62,9 +62,9 @@ struct PastePlan {
         case clipboardChangedBeforePaste
         case rechecked(RecheckPost)
         case read(Read, elapsed: Duration)
-        /// Main actor, after `awaitProof`: what the writer's immediate check of the registered restore did, nil while
-        /// it waits for the field to show the paste.
-        case proof(PasteboardSwap.Restoration?)
+        /// Main actor, after `awaitProof`: whether the field was found to show the paste by the time the writer's
+        /// immediate check of the registered restore returned.
+        case proof(shown: Bool)
         case cancelled
     }
 
@@ -119,10 +119,10 @@ struct PastePlan {
     mutating func next(_ input: Input) -> [Step] {
         guard !finished else { return [] }
         if awaitingProof {
-            guard case .proof(let restoration) = input else { return [] }
+            guard case .proof(let shown) = input else { return [] }
             awaitingProof = false
             finished = true
-            return restoration == .restored ? [.restoreCaret(.confirmed), .finish(.replaced)] : [.finish(.unconfirmed)]
+            return shown ? [.restoreCaret(.confirmed), .finish(.replaced)] : [.finish(.unconfirmed)]
         }
         switch input {
         case .clipboard(let restorable):
@@ -279,6 +279,14 @@ struct QueuedPasteTarget<Jobs: PasteJobs>: PasteTarget {
 final class PendingRestore {
     let swap: PasteboardSwap
     let target: any PasteTarget
+    /// Set by the `fieldChanged` call that found the field showing the paste: what the clipboard restore found.
+    private(set) var restoration: PasteboardSwap.Restoration?
+
+    var shown: Bool { restoration != nil }
+
+    func resolve(_ restoration: PasteboardSwap.Restoration) {
+        self.restoration = restoration
+    }
 
     init(swap: PasteboardSwap, target: any PasteTarget) {
         self.swap = swap
@@ -378,14 +386,19 @@ final class PasteWriter {
             case .restoreCaret(let end):
                 await target.restoreCaret(end, user: user)
             case .awaitProof:
-                var restoration: PasteboardSwap.Restoration?
+                var shown = false
                 if let swap {
-                    pending[field] = PendingRestore(swap: swap, target: target)
-                    restoration = await fieldChanged(field)
-                    report.kept = pending[field] != nil
-                    if restoration != nil { report.restoration = restoration }
+                    let waiting = PendingRestore(swap: swap, target: target)
+                    pending[field] = waiting
+                    await fieldChanged(field)
+                    report.kept = pending[field] === waiting
+                    if waiting.shown {
+                        shown = true
+                        report.restoration = waiting.restoration
+                        report.confirmedAfter = clock.now() - postedAt
+                    }
                 }
-                input = .proof(restoration)
+                input = .proof(shown: shown)
             case .finish(let outcome):
                 log(outcome, report: report, abort: plan.abortReason, app: field.app)
                 return outcome
@@ -409,6 +422,7 @@ final class PasteWriter {
         guard pending[field] === waiting, read == .expected else { return nil }
         pending[field] = nil
         let restoration = waiting.swap.restore()
+        waiting.resolve(restoration)
         PlatformLog.access.notice("pending restore: \(field.app, privacy: .public): the field shows the paste, \(Self.describe(restoration), privacy: .public)")
         return restoration
     }
