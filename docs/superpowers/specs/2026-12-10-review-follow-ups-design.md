@@ -232,3 +232,12 @@ Test first for each fix; each test fails with its fix reverted.
    for a write outside the window, and the paragraph's stale issues go. It changes no other
    behaviour and adds no spelling work. To reverse: queue a background spelling job for the
    written key in a windowed read and keep the write pending until it ends.
+2. **An edit of the written paragraph before its recheck ends (plan review, 2026-12-10).** If
+   the user edits the written paragraph again while its recheck runs, the newer read's text
+   replaces the one the recheck was waiting for, and the write would stay pending until the 8 s
+   fallback. Options: keep waiting for the first read's text; end the write as not rechecked;
+   decide from the newest read of the field at every publish. Taken: the newest read decides,
+   by the same rule as the first (a whole, checked paragraph at the written offset), so the
+   recheck follows the paragraph's current text and review goes on once it is checked. To
+   reverse: keep the first read's chunk keys and end the write not rechecked when a newer read
+   drops them.
