@@ -523,5 +523,6 @@ Each increment finishes on its own (spec Decision 6). Increment 1 holds Tasks 1-
    merges and this PR has a fresh review against main"`. Once increment 1 has merged: rebase onto
    `origin/main`, a fresh pre-merge round of `origin/main...fix/review-mode-recheck`, then the
    retarget to `main` and `merge-state` again.
-3. Its last commit sets the spec's `**Status:** Implemented` with both PRs' links, before that fresh
-   round.
+3. Its last commit sets the spec's `**Status:** Implemented` with both PRs' links. On the rebased
+   head with that commit, before the fresh pre-merge round: the full suite (Core, Platform, App,
+   script tests), actionlint and the Debug build check again.

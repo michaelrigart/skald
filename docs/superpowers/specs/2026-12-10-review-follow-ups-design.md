@@ -22,7 +22,8 @@ and the app whose text it captured allow, checked again before every request (16
 never reads a concealed or transient clipboard item's data (7/14). Michael's interview choices:
 the stricter policy, one recheck count for review mode, dropping out-of-window issues when the
 field's length changes, refusing a Studio URL with a query or fragment, and a README summary line
-that names the Claude opt-in. One increment, no stops, no dependencies.
+that names the Claude opt-in. Two increments since Decision 6, 22/23 in the second; no stops,
+no dependencies.
 
 ## Mandate
 - **Goal.** Before Skald's first release, fix the review findings that still hold on `main` and
