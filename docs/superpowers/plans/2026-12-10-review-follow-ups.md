@@ -370,7 +370,7 @@ its Design section for the task you run; the invariant there goes in the commit 
 
 ### Task 6: A failure under an earlier Claude key never counts (18)
 
-**Depends on:** Task 4 (both edit `CheckPipeline.swift`)
+**Depends on:** none (it shares `CheckPipeline.swift` with Task 4, which increment 2 stacks on top of it)
 **Gate:** controller check
 
 **Files:**
@@ -495,19 +495,33 @@ its Design section for the task you run; the invariant there goes in the commit 
 
 ## After the last task
 
-1. The controller runs the full suite (Core, Platform, App, script tests) and actionlint, and
-   the Debug build check: `xcodebuild -project Skald.xcodeproj -scheme Skald -configuration Debug
-   -derivedDataPath build/dd.noindex CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= -quiet build`.
-   Running the app needs Michael's Accessibility grant, so the scroll probe look (spec Done
-   when 4) is his, in the PR's Check by hand.
+Each increment finishes on its own (spec Decision 6). Increment 1 holds Tasks 1-3 and 5-11; increment 2 holds Task 4.
+
+### Increment 1
+
+1. The controller runs the full suite (Core, Platform, App, script tests), actionlint and the Debug
+   build check: `xcodebuild -project Skald.xcodeproj -scheme Skald -configuration Debug
+   -derivedDataPath build/dd.noindex CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= -quiet build`. Running
+   the app needs Michael's Accessibility grant, so the scroll probe look (spec Done when 4) is his,
+   in the PR's Check by hand.
 2. `change-facts origin/main...HEAD` into the ledger; the final whole-branch review on
-   `sp-architect`; its fixes; Codex's pre-merge review of the range
+   `sp-architect`; its fixes; Codex's pre-merge review of
    `origin/main...fix/merged-range-review-followups` until it approves.
-3. Push; open the PR ready for review, `--assignee @me`, `--base main`. The body has `## What`,
-   `## Why`, `## How to verify`, then the triage table of all 25 findings (verdict, and the
-   commit for each fix), the rulings on 6 and 25 and on the findings that do not hold, then
-   `merge-state`'s stdout, `Decisions made without you` (the spec's section) and `After merge`.
-4. The last commit sets the spec's `**Status:** Implemented` with the PR's link. On that head:
-   the full suite and actionlint again, a fresh Codex pre-merge round, then `merge-state` with
-   `--spec`, `--boundary` for the panel policy, the clipboard and the probe's posted input,
-   `--check` for the probe look and for the decisions; push and replace the body's merge state.
+3. Push; open the PR ready for review, `--assignee @me`, `--base main`. The body has `## What`, `##
+   Why`, `## How to verify`, then the triage table of all 25 findings (verdict, and the commit for
+   each fix, 22/23 pointing at increment 2), the rulings on 6 and 25 and on the findings that do not
+   hold, then `merge-state`'s stdout (`--spec`, `--boundary` for the panel policy, the clipboard and
+   the probe's posted input, `--check` for the probe look and for the decisions), `Decisions made
+   without you` and `After merge`. The spec's status stays In progress.
+
+### Increment 2
+
+1. Its own `wt` line, `fix/review-mode-recheck`, from increment 1's pushed branch: Task 4's commits,
+   then its own full suite, final review on `sp-architect` and Codex pre-merge of
+   `origin/fix/merged-range-review-followups...fix/review-mode-recheck`.
+2. Its PR targets `fix/merged-range-review-followups`, with `merge-state --hold "until increment 1
+   merges and this PR has a fresh review against main"`. Once increment 1 has merged: rebase onto
+   `origin/main`, a fresh pre-merge round of `origin/main...fix/review-mode-recheck`, then the
+   retarget to `main` and `merge-state` again.
+3. Its last commit sets the spec's `**Status:** Implemented` with both PRs' links, before that fresh
+   round.
