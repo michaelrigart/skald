@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-10
 **Status:** In progress
-**Sign-off:** pending
+**Sign-off:** Michael, 2026-12-10: "go" (the spec at f0f555b, after his "I follow your recommendations" in the interview)
 **Branch:** `fix/merged-range-review-followups`, from `main` at 1b86d62 (the merge of PR #1)
 **Size:** about 180 lines of non-test code (added plus deleted): the review-mode recheck count
 (about 55, in `CheckPipeline.swift`, `ReviewMode.swift`, `OverlayController.swift`), the panel's
