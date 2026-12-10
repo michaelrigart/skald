@@ -123,14 +123,13 @@ Each fix restores one invariant, stated here and in its commit.
   once the written paragraph is rechecked, and never on a list that lacks it, whatever snapshots
   the stream drops.* On a `.replaced` accept the pipeline records a pending write: the field, the
   written paragraph's field offset, and the read count then. While it is pending, `checked` is
-  false. A later read of that field ends it in one of two ways. If the read covers the offset (it
-  holds the whole field, or its window contains the offset, its end included), the write is
-  rechecked once the paragraph there, found as the caret's paragraph is found, has a spelling
-  result for every chunk and no check running; with no paragraph there (the write emptied the
-  field's last one), it is rechecked at that read. If the read does not cover the offset (a field
-  over the read limit, written far from the caret), nothing there can be checked: the pipeline
-  drops the issues still keyed to the written paragraph, whose text they no longer match, and
-  ends the write as not rechecked. Either way
+  false. The first read of that field taken after the write ends it in one of two ways. If the
+  read holds a paragraph that starts exactly at the written offset, the write is rechecked once
+  that paragraph has a spelling result for every chunk and no check running. Otherwise (the
+  offset lies outside the read's window or at its end, in a field over the read limit, or the
+  write left no paragraph there), the read cannot show the written paragraph: the pipeline drops
+  the issues still keyed to it, whose text they no longer match, and ends the write as not
+  rechecked. Either way
   `IssueSnapshot.write` records it: a number that only rises, and whether it was rechecked. A
   focus change drops the pending write. `ReviewMode` records the number at accept; at a checked
   snapshot with a higher one it continues if the write was rechecked and closes if it was not.
@@ -181,7 +180,8 @@ Test first for each fix; each test fails with its fix reverted.
   paragraph's spelling held: `checked` stays false and the write number unchanged until it is
   released, then it rises, rechecked; a windowed field written outside the next read's window:
   the number rises at that read, not rechecked, and the written paragraph's other issues are gone;
-  a write that empties the field's last paragraph: the number rises at the next read, rechecked.
+  the same, not rechecked, for a window that ends exactly at the written offset and for a write
+  that empties the field's last paragraph.
   `ReviewModeTests`: a write and its recheck merged into one checked snapshot still advance; a
   write not rechecked closes the mode.
 - 2: `IssueTrackerTests`, a windowed read, then a read of the field with text inserted before the
@@ -202,7 +202,8 @@ Test first for each fix; each test fails with its fix reverted.
   first release cover it end to end.
 - Dropping out-of-window issues on a length change lowers the count in fields over 20,000
   characters while typing; they return when the caret brings their paragraph into the window.
-  In such a field, accepting a fix more than 5,000 characters from the caret closes review mode.
+  In such a field, accepting a fix more than 5,000 characters from the caret closes review mode,
+  as does a fix that leaves no paragraph where the written one started.
 - 21 cannot be shown end to end by a unit test: Check by hand, with a Debug build.
 
 ## Rejected alternatives
@@ -212,7 +213,8 @@ Test first for each fix; each test fails with its fix reverted.
   refused request offers the alternatives, as for one app).
 - 22, 23: fixing 22 alone and leaving 23 to the 8 s wait; carrying the written paragraph's other
   issues across the write; a separate snapshot flag for review mode; counting a write no read
-  covers as rechecked; waiting out the 8 s for it; a read centred on the written offset.
+  covers as rechecked; waiting out the 8 s for it; a read centred on the written offset; deciding
+  from the window's bounds whether a read covers the written offset.
 - 2: shifting out-of-window offsets by the length change.
 - 8: building the URL with `URLComponents` and keeping the query.
 - 21: comparing the pid and the field's frame only.
