@@ -505,8 +505,10 @@ Each increment finishes on its own (spec Decision 6). Increment 1 holds Tasks 1-
    the app needs Michael's Accessibility grant, so the scroll probe look (spec Done when 4) is his,
    in the PR's Check by hand.
 2. `change-facts origin/main...HEAD` into the ledger; the final whole-branch review on
-   `sp-architect`; its fixes; Codex's pre-merge review of
-   `origin/main...fix/merged-range-review-followups` until it approves.
+   `sp-architect`; its fixes; on the head that holds them, the full suite, actionlint and the Debug
+   build check again; then Codex's pre-merge review of
+   `origin/main...fix/merged-range-review-followups` until it approves. A fix after any of these
+   reruns the checks and the review on its head.
 3. Push; open the PR ready for review, `--assignee @me`, `--base main`. The body has `## What`, `##
    Why`, `## How to verify`, then the triage table of all 25 findings (verdict, and the commit for
    each fix, 22/23 pointing at increment 2), the rulings on 6 and 25 and on the findings that do not
