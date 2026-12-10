@@ -205,39 +205,42 @@ its Design section for the task you run; the invariant there goes in the commit 
   `Rig(makeSettings(model: false), guesses: tehGuesses)`; below, `pending`, `rechecked` and
   `notRechecked` stand for `WriteRecheck(issue: <the accepted id>, state: …)`.
   `aFixInALaterChunkIsRecheckedByItsExactText`: a paragraph over the chunk limit (1,200 UTF-16
-  units) with "teh" in its second chunk; accept it, set the text with the fix: `write ==
-  rechecked` once the paragraph is checked. `anUnreadableFieldAfterTheWriteIsNotRechecked`: after
-  the accept, the fake's snapshot answers nil for the write's read: `write == notRechecked`; a
-  nil answer for a read made stale by a later event leaves it `pending`.
-  `aWriteAwayFromTheCaretIsCheckedOnlyOnceItsParagraphIs`: text `"I saw teh logs again today.\nWe
-  found teh logs and teh file."`, caret 3; `check()`; accept the second paragraph's first issue;
-  `access.set` the text with that fix applied, caret 3; `spelling.hold` the written paragraph;
-  `pass()`; `spelling.waitForCalls(of: written, 1)`. Expect `lastPublished.checked == false`, `write
-  == pending`. Release, drain: `checked == true`, `write == rechecked`, the remaining "teh" visible.
-  `aWriteNoReadCanShowIsNotRechecked`: a field over the read limit (filler as in `IssueTrackerTests`
-  line 292), a checked paragraph far after the caret's window; accept its issue, set the text,
-  `pass()`: `write == notRechecked` and no issue of that paragraph is visible. The same for: a
-  written paragraph inside the window but away from the caret (spec Decision 1); a caret paragraph
-  the window cuts at its end; one it cuts at its start (the window starts at the written offset
-  inside a paragraph that begins before it); a window that ends exactly at the written offset; a
-  write whose paragraph no longer starts at its offset; a line inserted just before the written
-  paragraph after the write (whole field: the inserted line starts at the offset, the written
-  paragraph's spelling is held): `notRechecked` even once the inserted line is checked; an edit of
-  the written paragraph after the write. `aWriteInTheCaretsParagraphCompletesWithNoLaterEvent`:
-  model checks off, the written paragraph is the caret's; after `pass()` and the spelling job's end,
-  with no further event, `write == rechecked` and `checked == true`.
-  `aWriteThatReturnsAfterTheFocusLeftRecordsNothing`: hold the fake's `replace` (add a gate to
-  `FakeTextAccess` if it has none), accept in A, focus B, release: B's snapshots are checked once B
-  is, and `write == .none`; the same with focus A → B → A while `replace` is held: `write == .none`
-  in A; a settings update (no focus change) while `replace` is held still records the write: `write
-  == rechecked` once the paragraph is checked. `aFocusRoundTripAfterTheWriteIsNotRechecked`: accept
-  in A, focus B, then A again before the written paragraph is checked; once A is checked, `write ==
-  notRechecked`. `aLaterReadThatDropsTheParagraphMakesItNotRechecked`: a windowed field, the write
-  rechecked in the caret's paragraph; move the caret far away (`access.set` with the same text and a
-  caret in another window, `pipeline.receive(.caretMoved(field))`, `pass()`): `write ==
-  notRechecked`. `aReadFromBeforeTheWriteDecidesNothing`: accept, then, before the write's read, end
-  a held spelling job of another paragraph (which publishes): `write == pending`, `checked ==
-  false`.
+  units) with "teh" in its second chunk; accept it, set the text with the fix: `write == rechecked`
+  once the paragraph is checked. `anUndoAfterANotRecheckedWriteKeepsTheRestoredIssues`: a write made
+  not rechecked (outside the next window, same length), then the field's text set back to before the
+  write with the caret there, `receive(.edited)`, `pass()`: once checked, the restored paragraph's
+  issues are visible and stay visible across two more publishes.
+  `anUnreadableFieldAfterTheWriteIsNotRechecked`: after the accept, the fake's snapshot answers nil
+  for the write's read: `write == notRechecked`; a nil answer for a read made stale by a later event
+  leaves it `pending`. `aWriteAwayFromTheCaretIsCheckedOnlyOnceItsParagraphIs`: text `"I saw teh
+  logs again today.\nWe found teh logs and teh file."`, caret 3; `check()`; accept the second
+  paragraph's first issue; `access.set` the text with that fix applied, caret 3; `spelling.hold` the
+  written paragraph; `pass()`; `spelling.waitForCalls(of: written, 1)`. Expect
+  `lastPublished.checked == false`, `write == pending`. Release, drain: `checked == true`, `write ==
+  rechecked`, the remaining "teh" visible. `aWriteNoReadCanShowIsNotRechecked`: a field over the
+  read limit (filler as in `IssueTrackerTests` line 292), a checked paragraph far after the caret's
+  window; accept its issue, set the text, `pass()`: `write == notRechecked` and no issue of that
+  paragraph is visible. The same for: a written paragraph inside the window but away from the caret
+  (spec Decision 1); a caret paragraph the window cuts at its end; one it cuts at its start (the
+  window starts at the written offset inside a paragraph that begins before it); a window that ends
+  exactly at the written offset; a write whose paragraph no longer starts at its offset; a line
+  inserted just before the written paragraph after the write (whole field: the inserted line starts
+  at the offset, the written paragraph's spelling is held): `notRechecked` even once the inserted
+  line is checked; an edit of the written paragraph after the write.
+  `aWriteInTheCaretsParagraphCompletesWithNoLaterEvent`: model checks off, the written paragraph is
+  the caret's; after `pass()` and the spelling job's end, with no further event, `write ==
+  rechecked` and `checked == true`. `aWriteThatReturnsAfterTheFocusLeftRecordsNothing`: hold the
+  fake's `replace` (add a gate to `FakeTextAccess` if it has none), accept in A, focus B, release:
+  B's snapshots are checked once B is, and `write == .none`; the same with focus A → B → A while
+  `replace` is held: `write == .none` in A; a settings update (no focus change) while `replace` is
+  held still records the write: `write == rechecked` once the paragraph is checked.
+  `aFocusRoundTripAfterTheWriteIsNotRechecked`: accept in A, focus B, then A again before the
+  written paragraph is checked; once A is checked, `write == notRechecked`.
+  `aLaterReadThatDropsTheParagraphMakesItNotRechecked`: a windowed field, the write rechecked in the
+  caret's paragraph; move the caret far away (`access.set` with the same text and a caret in another
+  window, `pipeline.receive(.caretMoved(field))`, `pass()`): `write == notRechecked`.
+  `aReadFromBeforeTheWriteDecidesNothing`: accept, then, before the write's read, end a held
+  spelling job of another paragraph (which publishes): `write == pending`, `checked == false`.
 - [ ] **Step 2: Write the failing review tests** in `ReviewModeTests`, with `w(id, state)` for
   `WriteRecheck(issue: id, state: state)`. `aWriteAndItsRecheckMergedIntoOneSnapshotStillAdvance`:
   show `a`, accept, one `issuesChanged(next, checked: true, write: w(a.id, .rechecked))`, then
@@ -261,29 +264,33 @@ its Design section for the task you run; the invariant there goes in the commit 
   `issue.parent.range.location`, the written paragraph's text after the write (the parent's text
   with the same `writeText` in place of the same `writeRange` that `replace` was given, moved into
   the parent's coordinates: location `issue.chunk.range.location + writeRange.location -
-  issue.parent.range.location`), the written key, and the `readRevision` after the write; nothing
-  from a read is stored in it. A private `focusGeneration`, raised only by `receive(.focused)`, is
-  captured before `replace`; on a `.replaced` outcome with it unchanged, record the `LastWrite` and
-  call `receive(.edited(field))`, which dooms reads in flight and arms a read. `LatestRead` gains
-  `revision: Int`, the `readRevision` its read was taken at: `read()` stores its captured `revision`
-  in a private property just before `send(.snapshot(snapshot))`, which reaches `apply(.revalidate)`
-  in the same actor turn, and `.revalidate` builds `LatestRead(snapshot, revision:)` from it. A
-  private `writeState() -> WriteRecheck.State`, called by `publish`, decides from the current state
-  alone: `.notRechecked` when `focusGeneration` differs from the write's; `.notRechecked` when the
-  newest current-revision read of the field after the write answered nil (`read()` records that
-  revision, as `unreadableRevision`, when `access.snapshot` returns nil and the revision is still
-  current; a stale nil changes nothing) and no newer read reached `latest`; `.pending` while
-  `latest` is not a read of its field with `revision` at least the write's; otherwise it looks in
-  `latest.paragraphs` for a paragraph at the offset whose text has the same UTF-16 units as the
+  issue.parent.range.location`), the ids of the written paragraph's other issues at the accept
+  (every issue whose key, at any chunk, is the written key's paragraph), a `cleaned` flag, and the
+  `readRevision` after the write; nothing from a read is stored in it. A private `focusGeneration`,
+  raised only by `receive(.focused)`, is captured before `replace`; on a `.replaced` outcome with it
+  unchanged, record the `LastWrite` and call `receive(.edited(field))`, which dooms reads in flight
+  and arms a read. `LatestRead` gains `revision: Int`, the `readRevision` its read was taken at:
+  `read()` stores its captured `revision` in a private property just before
+  `send(.snapshot(snapshot))`, which reaches `apply(.revalidate)` in the same actor turn, and
+  `.revalidate` builds `LatestRead(snapshot, revision:)` from it. A private `writeState() ->
+  WriteRecheck.State`, called by `publish`, decides from the current state alone: `.notRechecked`
+  when `focusGeneration` differs from the write's; `.notRechecked` when the newest current-revision
+  read of the field after the write answered nil (`read()` records that revision, as
+  `unreadableRevision`, when `access.snapshot` returns nil and the revision is still current; a
+  stale nil changes nothing; the current-revision nil branch calls `publish()` after recording it,
+  so the outcome is published without another event) and no newer read reached `latest`; `.pending`
+  while `latest` is not a read of its field with `revision` at least the write's; otherwise it looks
+  in `latest.paragraphs` for a paragraph at the offset whose text has the same UTF-16 units as the
   written text, that the read holds whole (it starts after the window's start or the window starts
   at 0, and ends before the window's end or the window ends at the field's end) and that the
   scheduler checks (the snapshot holds the whole field, or it is the caret's paragraph, found as
-  `Paragraphs.around` finds it). None: remove every issue keyed to the written key's paragraph (any
-  chunk) and answer `.notRechecked`. Found: `.rechecked` once `tracker.hasResults` holds for each of
-  its chunk keys and no spelling or model job holds one, else `.pending`. `publish` sets `write =
-  WriteRecheck(issue: lastWrite?.issue, state:)` (`.none` with no `LastWrite`), and `checked` is
-  also false while it is `.pending`. The foreground and background spelling wrappers call
-  `publish()` after they clear their job, so the last job's end is seen without another event.
+  `Paragraphs.around` finds it). None: answer `.notRechecked`, and the first time, remove the
+  recorded ids (`tracker.remove` for each still present) and set `cleaned`; never anything else.
+  Found: `.rechecked` once `tracker.hasResults` holds for each of its chunk keys and no spelling or
+  model job holds one, else `.pending`. `publish` sets `write = WriteRecheck(issue:
+  lastWrite?.issue, state:)` (`.none` with no `LastWrite`), and `checked` is also false while it is
+  `.pending`. The foreground and background spelling wrappers call `publish()` after they clear
+  their job, so the last job's end is seen without another event.
 - [ ] **Step 5: Implement the review side.** `ReviewMode` keeps the newest snapshot it is given
   (issues, checked, write) and the id it accepted; `suspended` and its comment go. Only a snapshot
   whose `write.issue` is the accepted id decides: `.notRechecked` closes, checked or not;

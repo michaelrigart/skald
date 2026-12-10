@@ -136,11 +136,11 @@ Each fix restores one invariant, stated here and in its commit.
   the field could not be read after it, or the read does not hold the written paragraph (the offset
   lies outside the window or at its end, the window cuts it, it is away from the caret in a field
   over the read limit, its text or position changed, or the write left no paragraph there); in that
-  last case the pipeline drops the issues still keyed to the paragraph as it was before the write.
-  `ReviewMode` keeps the newest snapshot it is given and, after its accept, decides only from one
-  whose write names the issue it accepted: not rechecked closes, checked or not; rechecked and
-  checked goes on along that snapshot's list; anything else waits (Decision 2). Its `suspended` flag
-  goes. The 8 s wait stays as the fallback.
+  last case the pipeline drops, once, the issues the written paragraph had at the accept, so issues
+  found later for the same text (after an undo) stay. `ReviewMode` keeps the newest snapshot it is
+  given and, after its accept, decides only from one whose write names the issue it accepted: not
+  rechecked closes, checked or not; rechecked and checked goes on along that snapshot's list;
+  anything else waits (Decision 2). Its `suspended` flag goes. The 8 s wait stays as the fallback.
 - **Read window (2).** *A location key outside the read window survives a read only when the
   field's length is what it was at the read before.* `ParagraphKeys.isGone` takes the previous
   length; `IssueTracker` and `CheckScheduler`, its two callers, keep the last length per field.
