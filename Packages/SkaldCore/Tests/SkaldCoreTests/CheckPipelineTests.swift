@@ -1161,9 +1161,23 @@ struct CheckPipelineTests {
 
 // MARK: Review mode after a write
 
+private let sawThe = "I saw the logs again today."
+private let dutchDownload = "Ik heb de nieuwe versie gedownloaded"
+private let dutchGuesses = ["gedownloaded": ["gedownload"]]
 private let firstLine = "I saw teh logs again today."
 private let secondLine = "We found teh logs and teh file."
 private let twoLines = firstLine + "\n" + secondLine
+
+private final class PublishLog: @unchecked Sendable { // reason: the list is only touched under the lock
+    private let lock = NSLock()
+    private var seen: [IssueSnapshot] = []
+
+    var snapshots: [IssueSnapshot] { lock.withLock { seen } }
+
+    func record(_ snapshot: IssueSnapshot) {
+        lock.withLock { seen.append(snapshot) }
+    }
+}
 
 private func rewritten(_ text: String, by replacement: FakeTextAccess.Replacement) -> String {
     (text as NSString).replacingCharacters(
@@ -1301,6 +1315,7 @@ extension CheckPipelineTests {
 
         await rig.access.set(sawTeh, caret: 3, in: fieldA)
         #expect(await rig.pipeline.accept(issue.id) == .replaced)
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .pending))
         let replacement = try #require(await rig.access.replacements.last)
         await rig.access.set(rewritten(sawTeh, by: replacement), caret: 3, in: fieldA)
         await rig.check()
@@ -1320,6 +1335,108 @@ extension CheckPipelineTests {
         await rig.access.set(after, caret: 3, in: fieldA)
         await rig.pipeline.receive(.caretMoved(fieldA))
         await rig.check()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .rechecked))
+        #expect(await rig.pipeline.lastPublished.checked == true)
+    }
+
+    @Test func aReadIsPublishedOnlyWithItsChecksStarted() async throws {
+        let discarding = FakeEngine { _, _ in .success("Completely different words appear in this answer instead.") }
+        let rig = Rig(makeSettings(), engine: discarding, guesses: tehGuesses)
+        let corrected = "I saw the logs and teh file today."
+        let before = "I saw teh logs and teh file today."
+        await rig.focus(corrected, caret: 3)
+        await rig.check()
+        let remaining = try #require(await rig.visible().first)
+        await rig.pipeline.ignore(remaining.id)
+        await rig.access.set(before, caret: 3, in: fieldA)
+        await rig.pipeline.receive(.edited(fieldA))
+        await rig.check()
+
+        let log = PublishLog()
+        await rig.pipeline.observePublishes { log.record($0) }
+        let (issue, after) = try await acceptFirstIssue(of: before, in: before, rig)
+        #expect(after == corrected)
+        await rig.access.set(after, caret: 3, in: fieldA)
+        await rig.check()
+        let named = log.snapshots.filter { $0.write.issue == issue.id }
+        #expect(!named.isEmpty)
+        #expect(!named.contains { $0.write.state == .notRechecked })
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .rechecked))
+    }
+
+    @Test func aWrittenParagraphInALanguageSkaldDoesNotSpellIsNotRechecked() async throws {
+        let settings = makeSettings(model: false)
+        let rig = Rig(settings, guesses: tehGuesses.merging(dutchGuesses) { first, _ in first })
+        let text = sawThe + "\n" + dutchDownload
+        await rig.focus(text, caret: 3)
+        await rig.check()
+        let (issue, after) = try await acceptFirstIssue(of: dutchDownload, in: text, rig)
+        var dutchOff = settings
+        dutchOff.typingChecks[.nl] = false
+        await rig.update(dutchOff)
+
+        await rig.access.set(after, caret: 3, in: fieldA)
+        await rig.check()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .notRechecked))
+        #expect(await rig.pipeline.lastPublished.checked == true)
+    }
+
+    @Test func aWrittenCaretParagraphNoCheckReachesIsNotRechecked() async throws {
+        let settings = makeSettings(model: false)
+        let rig = Rig(settings, guesses: dutchGuesses)
+        await rig.focus(dutchDownload, caret: 3)
+        await rig.check()
+        let (issue, after) = try await acceptFirstIssue(of: dutchDownload, in: dutchDownload, rig)
+        var dutchOff = settings
+        dutchOff.typingChecks[.nl] = false
+        await rig.update(dutchOff)
+
+        await rig.access.set(after, caret: 3, in: fieldA)
+        await rig.check()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .notRechecked))
+    }
+
+    @Test func aWrittenCaretParagraphWaitsForItsModelCheck() async throws {
+        let rig = Rig(makeSettings(), engine: .correcting(["teh": "the"], gated: true), guesses: tehGuesses)
+        await rig.focus(sawTeh, caret: 3)
+        rig.pass()
+        await rig.engine.waitForRequests(1)
+        let issue = try #require(await rig.visible().first { $0.source == .spelling })
+        #expect(await rig.pipeline.accept(issue.id) == .replaced)
+        await rig.engine.release(0)
+        await rig.pipeline.drain()
+
+        await rig.access.set(sawThe, caret: 3, in: fieldA)
+        rig.pass()
+        await rig.engine.waitForRequests(2)
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .pending))
+        #expect(await rig.pipeline.lastPublished.checked == false)
+
+        await rig.engine.release(1)
+        await rig.pipeline.drain()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .rechecked))
+        #expect(await rig.pipeline.lastPublished.checked == true)
+    }
+
+    @Test func aWrittenParagraphQueuedBehindAnotherWaits() async throws {
+        let middle = "A middle line that stays the same."
+        let below = "Nothing else needs a fix here."
+        let edited = "Nothing else needs a fix there."
+        let text = [firstLine, middle, "Everything here is spelled right.", below].joined(separator: "\n")
+        let rig = rigWithSpelling()
+        await rig.focus(text, caret: firstLine.utf16.count + middle.utf16.count + 5)
+        await rig.check()
+        let (issue, after) = try await acceptFirstIssue(of: firstLine, in: text, rig)
+
+        await rig.spelling.hold(edited)
+        await rig.access.set(after.replacingOccurrences(of: below, with: edited), caret: firstLine.utf16.count + middle.utf16.count + 5, in: fieldA)
+        rig.pass()
+        await rig.spelling.waitForCalls(of: edited, 1)
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .pending))
+        #expect(await rig.pipeline.lastPublished.checked == false)
+
+        await rig.spelling.release(edited)
+        await rig.pipeline.drain()
         #expect(await rig.pipeline.lastPublished.write == recheck(issue, .rechecked))
         #expect(await rig.pipeline.lastPublished.checked == true)
     }

@@ -138,6 +138,14 @@ public struct CheckScheduler: Sendable {
         }
     }
 
+    /// Whether a check of one of the keys is running or queued here: the model check, or the background spelling.
+    func isChecking(_ keys: [ParagraphKey]) -> Bool {
+        keys.contains { key in
+            running?.key == key || runningBackground?.key == key
+                || queue.contains { $0.key == key } || backgroundQueue.contains { $0.key == key }
+        }
+    }
+
     private mutating func focus(_ field: FieldID?, at now: Duration) -> [SchedulerEffect] {
         currentField = field
         guard !isPaused else { return [] }

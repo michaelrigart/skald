@@ -185,6 +185,9 @@ public actor CheckPipeline {
     private var unreadableRevision: Int?
     /// The `readRevision` of the read being applied: `read()` sets it just before its snapshot reaches `.revalidate`.
     private var snapshotRevision = 0
+    /// How many `send`s are applying their effects: nothing is published until the outermost one is done.
+    private var applying = 0
+    private var publishObserver: (@Sendable (IssueSnapshot) -> Void)?
     private var appleUnavailable: UnavailableReason?
     private var backoff = ClaudeBackoff()
     private var claudeKeyGeneration = 0
@@ -391,6 +394,10 @@ public actor CheckPipeline {
         routeHook = hook
     }
 
+    func observePublishes(_ observer: (@Sendable (IssueSnapshot) -> Void)?) {
+        publishObserver = observer
+    }
+
     func setRequestHook(_ hook: (@Sendable () async -> Void)?) {
         requestHook = hook
     }
@@ -412,9 +419,11 @@ public actor CheckPipeline {
     // MARK: Scheduler
 
     private func send(_ event: SchedulerEvent) {
+        applying += 1
         for effect in scheduler.handle(event, at: timing.elapsed()) {
             apply(effect)
         }
+        applying -= 1
         publish()
     }
 
@@ -851,8 +860,10 @@ public actor CheckPipeline {
         guard let latest, latest.snapshot.field == write.field, latest.revision >= write.revision else { return .pending }
         guard let (key, paragraph) = writtenParagraph(of: write, in: latest) else { return .notRechecked }
         let keys = ParagraphKeys.chunkKeys(of: paragraph, key: key).map(\.0)
-        let running = keys.contains { spellingJobs[$0] != nil } || modelJobs.values.contains { keys.contains($0.key) }
-        return tracker.hasResults(for: keys, in: write.field) && !running ? .rechecked : .pending
+        let checking = keys.contains { spellingJobs[$0] != nil } || modelJobs.values.contains { keys.contains($0.key) }
+            || scheduler.isChecking(keys)
+        if checking { return .pending }
+        return tracker.hasResults(for: keys, in: write.field) ? .rechecked : .notRechecked
     }
 
     /// The paragraph that starts at the written offset with exactly the written text, that the read holds whole and
@@ -870,6 +881,7 @@ public actor CheckPipeline {
     }
 
     private func publish() {
+        guard applying == 0 else { return }
         let hidden = Set(settings.hiddenKinds)
         let visible = isPaused ? [] : currentField.map { tracker.visible(in: $0).filter { !hidden.contains($0.kind) } } ?? []
         let write = writeRecheck()
@@ -877,6 +889,7 @@ public actor CheckPipeline {
         let snapshot = IssueSnapshot(field: currentField, issues: visible, checked: checked, write: write)
         guard snapshot != lastPublished else { return }
         lastPublished = snapshot
+        publishObserver?(snapshot)
         publisher.yield(snapshot)
     }
 }

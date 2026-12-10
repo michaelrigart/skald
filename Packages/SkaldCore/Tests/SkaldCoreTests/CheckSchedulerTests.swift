@@ -330,6 +330,20 @@ private func focusedScheduler() -> CheckScheduler {
     ])
 }
 
+@Test func aKeyIsCheckingWhileItsModelCheckRunsOrIsQueuedOrQueuedForBackgroundSpelling() {
+    var scheduler = focusedScheduler()
+    #expect(!scheduler.isChecking([key("alpha"), key("beta")]))
+    _ = scheduler.handle(.snapshot(snapshot("alpha\nbeta", caret: 1)), at: ms(700))
+    #expect(scheduler.isChecking([key("alpha")]))
+    #expect(scheduler.isChecking([key("beta")]))
+    #expect(!scheduler.isChecking([key("gamma")]))
+    _ = scheduler.handle(.modelFinished(generation: 1), at: ms(800))
+    #expect(!scheduler.isChecking([key("alpha")]))
+    #expect(scheduler.isChecking([key("beta")]))
+    _ = scheduler.handle(.backgroundSpelled(generation: 1), at: ms(900))
+    #expect(!scheduler.isChecking([key("alpha"), key("beta")]))
+}
+
 @Test func onlyTheNewestRememberedKeysAreKept() {
     var scheduler = CheckScheduler(remember: 2)
     _ = scheduler.handle(.field(.focused(field)), at: ms(0))
