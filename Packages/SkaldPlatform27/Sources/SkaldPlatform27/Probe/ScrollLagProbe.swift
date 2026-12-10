@@ -95,10 +95,13 @@ private struct ScrollTarget: Sendable {
         if case let .found(rect) = reader.boundsRead(for: range) { rect } else { nil }
     }
 
-    /// Whether the drive's app is frontmost and the element under the cursor, read now, is the field or inside
-    /// it; false when the cursor cannot be read. The walk up stops at the field. Called on `AXQueue` only.
-    func isDriven() -> Bool {
-        guard let point = CGEvent(source: nil)?.location else { return false }
+    /// Whether the drive's app is frontmost, the cursor, read now, is still at `point`, where the probe posts,
+    /// and the element there is the field or inside it; false when the cursor cannot be read. The walk up stops
+    /// at the field. Called on `AXQueue` only.
+    func isDriven(at point: CGPoint) -> Bool {
+        guard let cursor = CGEvent(source: nil)?.location, abs(cursor.x - point.x) <= 1, abs(cursor.y - point.y) <= 1 else {
+            return false
+        }
         var hit: AXUIElement?
         var chain: [HitElement] = []
         if AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &hit) == .success, let hit {
@@ -323,7 +326,7 @@ public final class ScrollLagProbe {
         guard let source = CGEventSource(stateID: .privateState) else { return }
         let centre = CGPoint(x: frame.midX, y: frame.midY)
         let queue = queue
-        let onField: () async -> Bool = { await queue.run { driven.isDriven() } }
+        let onField: () async -> Bool = { await queue.run { driven.isDriven(at: centre) } }
         await waitForQuiet()
         guard running else { return }
         savedPointer = CGEvent(source: nil)?.location
