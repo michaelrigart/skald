@@ -355,8 +355,8 @@ its Design section for the task you run; the invariant there goes in the commit 
   answer: `rechecked`. `aLateEditNoticeKeepsTheWritePending`: spelling held, `receive(.edited)` with
   the text unchanged, release, drain: `pending`, then `pass()`: `rechecked`.
   `aWriteStaysRecheckedWhenNoReadIsOwed`: a rechecked write, then `update` with the same settings
-  with no check running and no read in flight, then `receive(.caretMoved)`: `rechecked` and checked each time (passes
-  before the fix; fails when the rule is "any newer read"). Code: `CheckScheduler` keeps whether it
+  when that schedules no read, then `receive(.caretMoved)`: `rechecked` and checked each time
+  (passes before the fix; fails when the rule is "any newer read"). Code: `CheckScheduler` keeps whether it
   `owesRead`: true from an edit of the current field, a focus on a field, a resume, a reread and a
   recheck, false from `check(_:)`; `writeState` is `.pending` for a paragraph the read holds while
   `scheduler.owesRead`, asked after its unreadable-field branch, so a read that answers nil ends as
