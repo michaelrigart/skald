@@ -1,5 +1,7 @@
 # Review follow-ups Implementation Plan
 
+**Status:** Implemented ([PR #6](https://github.com/michaelrigart/skald/pull/6) and [PR #7](https://github.com/michaelrigart/skald/pull/7)). Completed: do not run this plan again.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Fix the twelve findings of Codex's Skald v1 review that still hold on `main`, test first.
