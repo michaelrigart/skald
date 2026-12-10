@@ -209,9 +209,10 @@ its Design section for the task you run; the invariant there goes in the commit 
   once the paragraph is checked. `anUndoAfterANotRecheckedWriteKeepsTheRestoredIssues`: a write made
   not rechecked (outside the next window, same length), then the field's text set back to before the
   write with the caret there, `receive(.edited)`, `pass()`: once checked, the restored paragraph's
-  issues are visible and stay visible across two more publishes; the same when the first read after
-  the write lands in another window and the undo comes before any read shows the corrected
-  paragraph: spelling of the restored paragraph runs again and the accepted issue is visible again.
+  issues are visible and stay visible across two more publishes; the same, with a paragraph whose
+  only issue is the accepted one, when the first read after the write lands in another window and
+  the undo comes before any read shows the corrected paragraph: spelling of the restored paragraph
+  runs again and the accepted issue is visible again.
   `anUnreadableFieldAfterTheWriteIsNotRechecked`: after the accept, the fake's snapshot answers nil
   for the write's read: `write == notRechecked`; a nil answer for a read made stale by a later event
   leaves it `pending`. `aWriteAwayFromTheCaretIsCheckedOnlyOnceItsParagraphIs`: text `"I saw teh
