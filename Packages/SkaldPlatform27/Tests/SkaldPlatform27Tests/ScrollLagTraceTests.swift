@@ -125,4 +125,22 @@ func aGestureStopsAtTheFirstEventOffItsField(kind: ScrollKind) async {
     #expect(steps.count == 1)
     #expect(asked == 2)
 }
+
+@Test func aMomentumGestureStopsAtItsFirstMomentumEventOffItsField() async {
+    var asked = 0
+    var steps: [ScrollStep] = []
+    let finished = await ScrollDriveCheck.post(
+        .momentum, down: true,
+        onTarget: {
+            asked += 1
+            return asked <= 8
+        },
+        emit: { steps.append($0) },
+        pause: { _ in }
+    )
+    #expect(!finished)
+    #expect(steps.count == 8)
+    #expect(steps.allSatisfy { $0.momentum == 0 })
+    #expect(asked == 9)
+}
 #endif
