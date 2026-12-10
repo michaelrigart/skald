@@ -2,9 +2,9 @@
 
 Skald is a spelling and grammar checker for macOS that lives in the menu bar. It checks what you
 type in other apps, in English and Dutch, and in French in its panel, on your Mac unless you
-turn on Claude. It underlines issues in the field and offers the correction on a card. A small
-badge on the field shows the count of the issues, or a tick when there are none, and where an
-app doesn't tell Skald where the text is, it is the only mark.
+turn on Claude or set up a Mac Studio. It underlines issues in the field and offers the
+correction on a card. A small badge on the field shows the count of the issues, or a tick when
+there are none, and where an app doesn't tell Skald where the text is, it is the only mark.
 
 ## Features
 
