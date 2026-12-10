@@ -55,7 +55,7 @@ private struct StudioSection: View {
             TextField("Model", text: $draft.model)
             HStack {
                 if !endpoint.isConfigured, !isCleared {
-                    Text("Enter an http or https address with a host, and a model.")
+                    Text("Enter an http or https address with a host and no query or fragment, and a model.")
                         .font(.callout)
                         .foregroundStyle(.orange)
                 } else if !model.settings.studio.isConfigured {
