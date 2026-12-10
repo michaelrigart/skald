@@ -6,9 +6,75 @@ import Foundation
 import SkaldCore
 import struct SkaldCore.TextRange
 
+/// One step of a posted scroll gesture, before it becomes an event.
+struct ScrollStep: Equatable {
+    let units: CGScrollEventUnit
+    let delta: Int32
+    let scroll: Int64
+    let momentum: Int64
+}
+
+/// Whether the drive's next event still lands on its field, and the gestures that ask before every event.
+enum ScrollDriveCheck {
+    static let maxDepth = 10
+
+    /// True when the drive's app is frontmost and the hit-tested element, or one of its `maxDepth` nearest
+    /// ancestors, is the drive's field.
+    static func onTarget<Element: Equatable>(frontmostPID: pid_t?, drivePID: pid_t, hitChain: [Element], field: Element) -> Bool {
+        frontmostPID == drivePID && hitChain.prefix(maxDepth + 1).contains(field)
+    }
+
+    /// One gesture's steps, each emitted only after `onTarget` says yes; false at the first no, with nothing
+    /// more emitted. Scroll phases: began 1, changed 2, ended 4. Momentum phases: begin 1, continue 2, end 3.
+    nonisolated(nonsending) static func post(
+        _ kind: ScrollKind, down: Bool,
+        onTarget: () async -> Bool, emit: (ScrollStep) -> Void, pause: (Duration) async -> Void
+    ) async -> Bool {
+        let sign: Int32 = down ? -1 : 1
+        nonisolated(nonsending) func send(_ units: CGScrollEventUnit, _ delta: Int32, scroll: Int64 = 0, momentum: Int64 = 0, pause interval: Duration) async -> Bool {
+            guard await onTarget() else { return false }
+            emit(ScrollStep(units: units, delta: delta * sign, scroll: scroll, momentum: momentum))
+            await pause(interval)
+            return true
+        }
+        nonisolated(nonsending) func trackpad() async -> Bool {
+            for index in 0..<8 {
+                guard await send(.pixel, 5, scroll: index == 0 ? 1 : index == 7 ? 4 : 2, pause: .milliseconds(16)) else { return false }
+            }
+            return true
+        }
+        switch kind {
+        case .wheel:
+            for _ in 0..<3 {
+                guard await send(.line, 1, pause: .milliseconds(20)) else { return false }
+            }
+        case .trackpad:
+            return await trackpad()
+        case .momentum:
+            guard await trackpad() else { return false }
+            let deltas: [Int32] = [5, 4, 4, 3, 3, 2, 2, 1, 1, 1]
+            for (index, delta) in deltas.enumerated() {
+                let phase: Int64 = index == 0 ? 1 : index == deltas.count - 1 ? 3 : 2
+                guard await send(.pixel, delta, momentum: phase, pause: .milliseconds(16)) else { return false }
+            }
+        }
+        return true
+    }
+}
+
+private struct HitElement: Equatable {
+    let element: AXElement
+
+    static func == (lhs: HitElement, rhs: HitElement) -> Bool {
+        lhs.element.isSame(as: rhs.element)
+    }
+}
+
 /// The focused field of an app, found as the app finds it, with the one-unit range at its caret.
 private struct ScrollTarget: Sendable {
+    let pid: pid_t
     let bundleID: String
+    let field: AXElement
     let reader: any FieldReader
     let range: TextRange
     let frame: CGRect?
@@ -21,12 +87,28 @@ private struct ScrollTarget: Sendable {
               let reader = FieldSource.reader(for: field), let selection = reader.selection(), let length = reader.length(),
               let range = TextAccessRules.boundsProbeRange(selection: selection, totalLength: length)
         else { return nil }
-        return ScrollTarget(bundleID: bundleID, reader: reader, range: range, frame: field.frame.flatMap { AXElement.usable($0) })
+        return ScrollTarget(pid: pid, bundleID: bundleID, field: field, reader: reader, range: range, frame: field.frame.flatMap { AXElement.usable($0) })
     }
 
     /// Called on `AXQueue` only.
     func bounds() -> CGRect? {
         if case let .found(rect) = reader.boundsRead(for: range) { rect } else { nil }
+    }
+
+    /// Whether the drive's app is frontmost and the element under `point` is the field or inside it. Called on
+    /// `AXQueue` only.
+    func isDriven(at point: CGPoint) -> Bool {
+        var hit: AXUIElement?
+        var chain: [HitElement] = []
+        if AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &hit) == .success, let hit {
+            chain = [HitElement(element: AXElement(hit))]
+            while chain.count <= ScrollDriveCheck.maxDepth, let parent = chain[chain.count - 1].element.elementAttribute(kAXParentAttribute) {
+                chain.append(HitElement(element: parent))
+            }
+        }
+        return ScrollDriveCheck.onTarget(
+            frontmostPID: AXElement.focusedApplicationPID(), drivePID: pid, hitChain: chain, field: HitElement(element: field)
+        )
     }
 }
 
@@ -230,17 +312,20 @@ public final class ScrollLagProbe {
     /// Twenty gestures per kind, alternating down and up, each started only after the Mac has had no hardware
     /// input for 8 s. The events come from a private event source, so they are not hardware input.
     private func drive() async {
-        guard let frame = target?.frame else {
+        guard let driven = target, let frame = driven.frame else {
             PlatformLog.probe.notice("scroll probe: no focused field with a frame to drive")
             return
         }
         guard let source = CGEventSource(stateID: .privateState) else { return }
         let centre = CGPoint(x: frame.midX, y: frame.midY)
+        let queue = queue
+        let onField: () async -> Bool = { await queue.run { driven.isDriven(at: centre) } }
         await waitForQuiet()
         guard running else { return }
         savedPointer = CGEvent(source: nil)?.location
         CGWarpMouseCursorPosition(centre)
         try? await clock.sleep(for: .milliseconds(200))
+        guard await onField() else { return leftItsField() }
         click(at: centre, source: source)
         try? await clock.sleep(for: .milliseconds(500))
         await refreshTarget()
@@ -249,10 +334,16 @@ public final class ScrollLagProbe {
             for number in 0..<ScrollLagSummary.gestures {
                 await waitForQuiet()
                 guard running else { return }
-                await post(kind, down: number.isMultiple(of: 2), at: centre, source: source)
+                guard await post(kind, down: number.isMultiple(of: 2), at: centre, source: source, onTarget: onField) else {
+                    return leftItsField()
+                }
                 await finishedGesture()
             }
         }
+    }
+
+    private func leftItsField() {
+        PlatformLog.probe.notice("scroll probe: the drive left its field; stopped")
     }
 
     private func waitForQuiet() async {
@@ -279,43 +370,23 @@ public final class ScrollLagProbe {
         }
     }
 
-    private func post(_ kind: ScrollKind, down: Bool, at point: CGPoint, source: CGEventSource) async {
-        let sign: Int32 = down ? -1 : 1
-        func send(_ units: CGScrollEventUnit, _ delta: Int32, scroll: Int64 = 0, momentum: Int64 = 0) {
+    private func post(
+        _ kind: ScrollKind, down: Bool, at point: CGPoint, source: CGEventSource, onTarget: () async -> Bool
+    ) async -> Bool {
+        await ScrollDriveCheck.post(kind, down: down, onTarget: onTarget, emit: { step in
             guard let event = CGEvent(
-                scrollWheelEvent2Source: source, units: units, wheelCount: 1, wheel1: delta * sign, wheel2: 0, wheel3: 0
+                scrollWheelEvent2Source: source, units: step.units, wheelCount: 1, wheel1: step.delta, wheel2: 0, wheel3: 0
             ) else { return }
             event.location = point
-            if units == .pixel {
+            if step.units == .pixel {
                 event.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
-                event.setIntegerValueField(.scrollWheelEventScrollPhase, value: scroll)
-                event.setIntegerValueField(.scrollWheelEventMomentumPhase, value: momentum)
+                event.setIntegerValueField(.scrollWheelEventScrollPhase, value: step.scroll)
+                event.setIntegerValueField(.scrollWheelEventMomentumPhase, value: step.momentum)
             }
             event.post(tap: .cghidEventTap)
-        }
-        // Scroll phases: began 1, changed 2, ended 4. Momentum phases: begin 1, continue 2, end 3.
-        func trackpad() async {
-            for index in 0..<8 {
-                send(.pixel, 5, scroll: index == 0 ? 1 : index == 7 ? 4 : 2)
-                try? await clock.sleep(for: .milliseconds(16))
-            }
-        }
-        switch kind {
-        case .wheel:
-            for _ in 0..<3 {
-                send(.line, 1)
-                try? await clock.sleep(for: .milliseconds(20))
-            }
-        case .trackpad:
-            await trackpad()
-        case .momentum:
-            await trackpad()
-            let deltas: [Int32] = [5, 4, 4, 3, 3, 2, 2, 1, 1, 1]
-            for (index, delta) in deltas.enumerated() {
-                send(.pixel, delta, momentum: index == 0 ? 1 : index == deltas.count - 1 ? 3 : 2)
-                try? await clock.sleep(for: .milliseconds(16))
-            }
-        }
+        }, pause: { interval in
+            try? await self.clock.sleep(for: interval)
+        })
     }
 }
 #endif

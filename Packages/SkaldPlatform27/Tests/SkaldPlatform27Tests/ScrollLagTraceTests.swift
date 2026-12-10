@@ -86,3 +86,35 @@ private let a = CGRect(x: 10, y: 100, width: 30, height: 14), b = a.offsetBy(dx:
     #expect(lags[0] as? Int == 30)
     #expect(lags[1] is NSNull)
 }
+
+#if DEBUG
+@Test func theDriveStaysOnItsField() {
+    let others = (1...11).map { "other \($0)" }
+    #expect(!ScrollDriveCheck.onTarget(frontmostPID: 2, drivePID: 1, hitChain: ["field"], field: "field"))
+    #expect(ScrollDriveCheck.onTarget(frontmostPID: 1, drivePID: 1, hitChain: ["field"], field: "field"))
+    #expect(ScrollDriveCheck.onTarget(frontmostPID: 1, drivePID: 1, hitChain: ["text", "field"], field: "field"))
+    #expect(ScrollDriveCheck.onTarget(frontmostPID: 1, drivePID: 1, hitChain: Array(others.dropLast()) + ["field"], field: "field"))
+    #expect(!ScrollDriveCheck.onTarget(frontmostPID: 1, drivePID: 1, hitChain: others + ["field"], field: "field"))
+    #expect(!ScrollDriveCheck.onTarget(frontmostPID: 1, drivePID: 1, hitChain: ["other window", "app"], field: "field"))
+    #expect(!ScrollDriveCheck.onTarget(frontmostPID: 1, drivePID: 1, hitChain: [], field: "field"))
+    #expect(!ScrollDriveCheck.onTarget(frontmostPID: nil, drivePID: 1, hitChain: ["field"], field: "field"))
+}
+
+@Test(arguments: ScrollKind.allCases)
+func aGestureStopsAtTheFirstEventOffItsField(kind: ScrollKind) async {
+    var asked = 0
+    var steps: [ScrollStep] = []
+    let finished = await ScrollDriveCheck.post(
+        kind, down: true,
+        onTarget: {
+            asked += 1
+            return asked == 1
+        },
+        emit: { steps.append($0) },
+        pause: { _ in }
+    )
+    #expect(!finished)
+    #expect(steps.count == 1)
+    #expect(asked == 2)
+}
+#endif
