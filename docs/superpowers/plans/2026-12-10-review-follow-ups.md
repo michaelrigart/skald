@@ -153,11 +153,12 @@ its Design section for the task you run; the invariant there goes in the commit 
   onTarget<Element: Equatable>(frontmostPID: pid_t?, drivePID: pid_t, hitChain: [Element],
   field: Element) -> Bool }`: true only when `frontmostPID == drivePID` and the first
   `maxDepth + 1` entries of `hitChain` (the hit-tested element, then its `AXParent`s) contain
-  `field`. And `struct ScrollStep: Equatable { let units: CGScrollEventUnit; let delta: Int32;
-  let scroll: Int64; let momentum: Int64 }` with `static func post(_ kind: ScrollKind, down:
-  Bool, onTarget: () async -> Bool, emit: (ScrollStep) -> Void, pause: (Duration) async -> Void)
-  async -> Bool`: the gesture's steps as today (wheel, trackpad, momentum), asking `onTarget`
-  before each `emit` and returning false, with nothing more emitted, at the first no.
+  `field`. Also in `ScrollDriveCheck`: `static func post(_ kind: ScrollKind, down: Bool,
+  onTarget: () async -> Bool, emit: (ScrollStep) -> Void, pause: (Duration) async -> Void) async
+  -> Bool`, with the top-level `struct ScrollStep: Equatable { let units: CGScrollEventUnit; let
+  delta: Int32; let scroll: Int64; let momentum: Int64 }`: the gesture's steps as today (wheel,
+  trackpad, momentum), asking `onTarget` before each `emit` and returning false, with nothing
+  more emitted, at the first no.
 
 - [ ] **Step 1: Write the failing test** `theDriveStaysOnItsField` with rows (elements as
   `String`): frontmost pid differs → false; chain `["field"]` → true; chain `["text", "field"]`
@@ -184,7 +185,7 @@ its Design section for the task you run; the invariant there goes in the commit 
 
 **Files:**
 - Modify: `Packages/SkaldCore/Sources/SkaldCore/Pipeline/CheckPipeline.swift` (`IssueSnapshot`,
-  `accept`, `apply(.revalidate)`, `receive(.focused)`, `publish`)
+  `accept`, `receive(.focused)`, `publish`, `startSpelling`, `startBackgroundSpelling`)
 - Modify: `Packages/SkaldCore/Sources/SkaldCore/Issues/ReviewMode.swift`
 - Modify: `Skald/Overlay/ReviewSession.swift:78-84`, `Skald/Overlay/OverlayController.swift:162-171`
 - Test: `Packages/SkaldCore/Tests/SkaldCoreTests/CheckPipelineTests.swift`,
@@ -219,7 +220,12 @@ its Design section for the task you run; the invariant there goes in the commit 
   `aWriteThatReturnsAfterTheFocusLeftRecordsNothing`: hold the fake's `replace` (add a gate to
   `FakeTextAccess` if it has none), accept in A, focus B, release: B's snapshots are checked once
   B is, and `write == .none`; the same with focus A → B → A while `replace` is held: A's next
-  snapshots are checked once A is, and `write == .none`. `aFocusChangeDropsAPendingWrite`:
+  snapshots are checked once A is, and `write == .none`; and a settings update (no focus change)
+  while `replace` is held still records the write: `write == WriteRecheck(number: 1, rechecked:
+  true)` once the paragraph is checked. `aNewerReadOfTheWrittenParagraphDecides`: hold spelling
+  of the written paragraph after the write's read; edit that paragraph again (`access.set`,
+  `pass()`), release both: the write ends rechecked once the newer text is checked, and
+  `checked == true`. `aFocusChangeDropsAPendingWrite`:
   accept in A, then focus B before the read: the same outcome.
 - [ ] **Step 2: Write the failing review tests** in `ReviewModeTests`:
   `aWriteAndItsRecheckMergedIntoOneSnapshotStillAdvance`: show, accept, then one
@@ -235,21 +241,22 @@ its Design section for the task you run; the invariant there goes in the commit 
   list with the accept's number is never used; a checked list with a higher number, then an
   unchecked snapshot, is not used either: `finished(.replaced)` returns the 8 s wait.
 - [ ] **Step 3: Run Core `CheckPipelineTests` and `ReviewModeTests`; expect FAIL.**
-- [ ] **Step 4: Implement the pipeline side.** A `PendingWrite` (field, the written paragraph's
-  field offset `issue.parent.range.location`, the written key, the chunk keys once found). On a
-  `.replaced` accept, and only if `epoch` (raised by every focus change, pause and settings update)
-  is what it was before `replace`: record it and call `receive(.edited(field))`, which dooms reads
-  in flight and arms a read. At the first `.revalidate` of that field after it: if
-  `latest.paragraphs` has a paragraph whose `range.location` equals the offset, which the read holds
-  whole (it ends before the window does, or the window ends at the field's end) and which the
-  scheduler checks (the snapshot holds the whole field, or that paragraph is the caret's, found as
-  `Paragraphs.around` finds it), store its chunk keys; otherwise remove every issue keyed to the
-  written paragraph (any chunk) and finish it not rechecked. With keys stored, finish it rechecked
-  once `tracker.hasResults(for: keys, in:)` and no spelling or model job holds one of them, checked
-  in `publish`; the foreground and background spelling wrappers call `publish()` after they clear
-  their job, so the last job's end is seen without another event. Finishing raises `write.number` by
-  one with its outcome. `checked` is also false while a write is pending. `receive(.focused)` drops
-  it.
+- [ ] **Step 4: Implement the pipeline side.** A `PendingWrite` holds the field, the written
+  paragraph's field offset `issue.parent.range.location`, the written key, and the `readRevision`
+  after the write; nothing from a read is stored in it. A private `focusGeneration`, raised only by
+  `receive(.focused)`, is captured before `replace`; on a `.replaced` outcome with it unchanged,
+  record the write and call `receive(.edited(field))`, which dooms reads in flight and arms a read.
+  In `publish`, while a write is pending and `latest` is a read of its field taken after the write,
+  look in `latest.paragraphs` for the paragraph at the offset that the read holds whole (it ends
+  before the window does, or the window ends at the field's end) and the scheduler checks (the
+  snapshot holds the whole field, or it is the caret's paragraph, found as `Paragraphs.around` finds
+  it). None: remove every issue keyed to the written paragraph (any chunk) and end the write not
+  rechecked. Found: end it rechecked once `tracker.hasResults` holds for each of its chunk keys and
+  no spelling or model job holds one; otherwise it stays pending. Deciding from the newest read at
+  every publish means a later edit of the paragraph moves the recheck to the new text. The
+  foreground and background spelling wrappers call `publish()` after they clear their job, so the
+  last job's end is seen without another event. Ending a write raises `write.number` by one with its
+  outcome. `checked` is also false while a write is pending. `receive(.focused)` drops it.
 - [ ] **Step 5: Implement the review side.** `ReviewMode` keeps the last `write` it saw and the
   number at accept; `suspended` and its comment go. In `.applying`, a checked snapshot with a
   higher number stores its outcome (the issues if rechecked, else a close), and a later
