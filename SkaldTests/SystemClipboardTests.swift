@@ -25,6 +25,18 @@ import Testing
         pasteboard.releaseGlobally()
     }
 
+    @Test func aConcealedItemAfterAPlainOneIsNeverRead() {
+        let plain = NSPasteboardItem()
+        plain.setString("We flew to teh office", forType: .string)
+        let concealed = NSPasteboardItem()
+        concealed.setString("a password", forType: .string)
+        concealed.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
+        pasteboard.clearContents()
+        pasteboard.writeObjects([plain, concealed])
+        #expect(SystemClipboard.text(from: pasteboard) == nil)
+        pasteboard.releaseGlobally()
+    }
+
     @Test func anEmptyClipboardHasNoText() {
         pasteboard.clearContents()
         #expect(SystemClipboard.text(from: pasteboard) == nil)
