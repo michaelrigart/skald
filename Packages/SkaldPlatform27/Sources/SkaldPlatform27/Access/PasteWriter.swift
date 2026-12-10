@@ -62,6 +62,9 @@ struct PastePlan {
         case clipboardChangedBeforePaste
         case rechecked(RecheckPost)
         case read(Read, elapsed: Duration)
+        /// Main actor, after `awaitProof`: what the writer's immediate check of the registered restore did, nil while
+        /// it waits for the field to show the paste.
+        case proof(PasteboardSwap.Restoration?)
         case cancelled
     }
 
@@ -80,7 +83,7 @@ struct PastePlan {
         case poll(after: Duration)
         case restoreClipboard
         case restoreCaret(WriteEnd)
-        /// Leave the replacement on the clipboard until the field shows it.
+        /// Leave the replacement on the clipboard until the field shows it, then check the field once.
         case awaitProof
         case finish(ReplaceOutcome)
     }
@@ -97,6 +100,7 @@ struct PastePlan {
     private var stageRequested = false
     private var recheckRequested = false
     private var postRequested = false
+    private var awaitingProof = false
     private var finished = false
 
     /// `changesText` is false when the replacement shows as the text at the range: the field would show the expected
@@ -114,6 +118,12 @@ struct PastePlan {
 
     mutating func next(_ input: Input) -> [Step] {
         guard !finished else { return [] }
+        if awaitingProof {
+            guard case .proof(let restoration) = input else { return [] }
+            awaitingProof = false
+            finished = true
+            return restoration == .restored ? [.restoreCaret(.confirmed), .finish(.replaced)] : [.finish(.unconfirmed)]
+        }
         switch input {
         case .clipboard(let restorable):
             return restorable ? [.watchQuiet] : abort(.clipboardBusy, "the clipboard holds concealed or promised content")
@@ -166,6 +176,8 @@ struct PastePlan {
                 postRequested = true
                 return [.poll(after: .zero)]
             }
+        case .proof:
+            return []
         case .read(.expected, _):
             guard postRequested else { return [] }
             finished = true
@@ -192,8 +204,8 @@ struct PastePlan {
     }
 
     private mutating func unconfirmed() -> [Step] {
-        finished = true
-        return [.awaitProof, .finish(.unconfirmed)]
+        awaitingProof = true
+        return [.awaitProof]
     }
 }
 
@@ -366,11 +378,14 @@ final class PasteWriter {
             case .restoreCaret(let end):
                 await target.restoreCaret(end, user: user)
             case .awaitProof:
+                var restoration: PasteboardSwap.Restoration?
                 if let swap {
                     pending[field] = PendingRestore(swap: swap, target: target)
-                    report.kept = true
-                    await fieldChanged(field)
+                    restoration = await fieldChanged(field)
+                    report.kept = pending[field] != nil
+                    if restoration != nil { report.restoration = restoration }
                 }
+                input = .proof(restoration)
             case .finish(let outcome):
                 log(outcome, report: report, abort: plan.abortReason, app: field.app)
                 return outcome

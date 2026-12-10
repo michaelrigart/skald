@@ -19,6 +19,8 @@ private struct Script {
     var recheck: PastePlan.RecheckPost = .posted(true)
     /// One per poll, 25 ms apart from the ⌘V on.
     var reads: [PastePlan.Read] = [.expected]
+    /// What the writer's immediate check of the registered restore finds.
+    var proof: PasteboardSwap.Restoration?
 }
 
 /// Every step the plan asks for, in order, until it finishes.
@@ -44,6 +46,7 @@ private func steps(_ script: Script) -> [PastePlan.Step] {
         case .poll:
             input = .read(script.reads[min(polls, script.reads.count - 1)], elapsed: .milliseconds(25 * polls))
             polls += 1
+        case .awaitProof: input = .proof(script.proof)
         default: input = nil
         }
         if let input { pending += plan.next(input) }
@@ -167,7 +170,23 @@ private func afterPost(_ steps: [PastePlan.Step]) -> [PastePlan.Step] {
         .clipboard(restorable: true), .quiet(.quiet(restarts: 0)), .selection(.requested), .covered(true, waited: .zero),
         .staged(.staged), .rechecked(.posted(true)),
     ] { _ = late.next(input) }
-    #expect(late.next(.cancelled) == [.awaitProof, .finish(.unconfirmed)])
+    #expect(late.next(.cancelled) == [.awaitProof])
+    #expect(late.next(.read(.expected, elapsed: .zero)).isEmpty)
+    #expect(late.next(.proof(nil)) == [.finish(.unconfirmed)])
+    #expect(late.next(.proof(.restored)).isEmpty)
+}
+
+@Test func aPasteTheImmediateCheckFindsInPlaceFinishesAsReplacedWithTheCaretRestoredAndTheClipboardLeftToTheWriter() {
+    let after = afterPost(steps(Script(reads: [.other], proof: .restored)))
+    #expect(after == [.poll(after: .zero), .awaitProof, .restoreCaret(.confirmed), .finish(.replaced)])
+    #expect(count(.restoreClipboard, in: after) == 0)
+}
+
+@Test func aPasteTheImmediateCheckDoesNotFindStaysUnconfirmedWhateverItLeftAlone() {
+    for proof: PasteboardSwap.Restoration? in [nil, .leftAlone] {
+        let after = afterPost(steps(Script(reads: [.other], proof: proof)))
+        #expect(after == [.poll(after: .zero), .awaitProof, .finish(.unconfirmed)])
+    }
 }
 
 @Test func aClipboardCopiedOverRightBeforeThePasteAbortsAndIsLeftAlone() {
@@ -707,7 +726,7 @@ private func unconfirmedWrite(_ clock: TestClock, _ paste: PasteWriter, _ target
         await paste.fieldChanged(slack)
         answer.withLock { $0 = .expected }
     }
-    #expect(try await unconfirmedWrite(clock, paste, target) == .unconfirmed)
+    #expect(try await unconfirmedWrite(clock, paste, target) == .replaced)
     #expect(held(pasteboard) == "old content")
 }
 
