@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import SkaldCore
 import SkaldCoreTestSupport
+import Synchronization
 import Testing
 @testable import SkaldPlatform27
 import struct SkaldCore.TextRange
@@ -517,6 +518,7 @@ private final class FakeTarget: PasteTarget, @unchecked Sendable { // reason: st
     private var _recheck: PastePlan.Mismatch?
     private var _changesText = true
     private var _onCovers: @Sendable () -> Void = {}
+    private var _onRead: @Sendable () async -> Void = {}
     private var _calls: [String] = []
     private var _posts = 0
     private var _carets: [WriteEnd] = []
@@ -545,6 +547,12 @@ private final class FakeTarget: PasteTarget, @unchecked Sendable { // reason: st
     var onCovers: @Sendable () -> Void {
         get { lock.withLock { _onCovers } }
         set { lock.withLock { _onCovers = newValue } }
+    }
+
+    /// Runs after each read has chosen its answer, before it returns.
+    var onRead: @Sendable () async -> Void {
+        get { lock.withLock { _onRead } }
+        set { lock.withLock { _onRead = newValue } }
     }
 
     var calls: [String] { lock.withLock { _calls } }
@@ -580,7 +588,9 @@ private final class FakeTarget: PasteTarget, @unchecked Sendable { // reason: st
 
     func read() async -> PastePlan.Read {
         record("read")
-        return readAnswer()
+        let answer = readAnswer()
+        await onRead()
+        return answer
     }
 
     func restoreCaret(_ end: WriteEnd, user: TextRange?) async {
@@ -681,6 +691,24 @@ private func unconfirmedWrite(_ clock: TestClock, _ paste: PasteWriter, _ target
     #expect(held(pasteboard) == "old content")
     #expect(target.carets.isEmpty)
     #expect(await paste.fieldChanged(slack) == nil)
+}
+
+@MainActor @Test func aPasteNoticeBeforeTheRestoreIsRegisteredStillRestores() async throws {
+    let clock = TestClock()
+    let pasteboard = clipboard(holding: "old content")
+    defer { pasteboard.releaseGlobally() }
+    let target = FakeTarget()
+    let answer = Mutex<PastePlan.Read>(.other)
+    let fired = Mutex(false)
+    target.readAnswer = { answer.withLock { $0 } }
+    let paste = writer(clock, pasteboard)
+    target.onRead = {
+        guard !fired.withLock({ let was = $0; $0 = true; return was }) else { return }
+        await paste.fieldChanged(slack)
+        answer.withLock { $0 = .expected }
+    }
+    #expect(try await unconfirmedWrite(clock, paste, target) == .unconfirmed)
+    #expect(held(pasteboard) == "old content")
 }
 
 @MainActor @Test func aPasteThatLandsOnAnotherParagraphKeepsTheFixUntilTheFieldShowsIt() async throws {

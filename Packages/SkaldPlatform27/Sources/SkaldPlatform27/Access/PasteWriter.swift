@@ -369,6 +369,7 @@ final class PasteWriter {
                 if let swap {
                     pending[field] = PendingRestore(swap: swap, target: target)
                     report.kept = true
+                    await fieldChanged(field)
                 }
             case .finish(let outcome):
                 log(outcome, report: report, abort: plan.abortReason, app: field.app)
