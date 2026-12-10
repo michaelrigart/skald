@@ -204,6 +204,11 @@ its Design section for the task you run; the invariant there goes in the commit 
 - [ ] **Step 1: Write the failing pipeline tests** in `CheckPipelineTests`, with
   `Rig(makeSettings(model: false), guesses: tehGuesses)`; below, `pending`, `rechecked` and
   `notRechecked` stand for `WriteRecheck(issue: <the accepted id>, state: …)`.
+  `aFixInALaterChunkIsRecheckedByItsExactText`: a paragraph over the chunk limit (1,200 UTF-16
+  units) with "teh" in its second chunk; accept it, set the text with the fix: `write ==
+  rechecked` once the paragraph is checked. `anUnreadableFieldAfterTheWriteIsNotRechecked`: after
+  the accept, the fake's snapshot answers nil for the write's read: `write == notRechecked`; a
+  nil answer for a read made stale by a later event leaves it `pending`.
   `aWriteAwayFromTheCaretIsCheckedOnlyOnceItsParagraphIs`: text `"I saw teh logs again today.\nWe
   found teh logs and teh file."`, caret 3; `check()`; accept the second paragraph's first issue;
   `access.set` the text with that fix applied, caret 3; `spelling.hold` the written paragraph;
@@ -253,28 +258,32 @@ its Design section for the task you run; the invariant there goes in the commit 
 - [ ] **Step 3: Run Core `CheckPipelineTests` and `ReviewModeTests`; expect FAIL.**
 - [ ] **Step 4: Implement the pipeline side.** A `LastWrite` holds the accepted issue's id, the
   field, the `focusGeneration` at accept, the written paragraph's field offset
-  `issue.parent.range.location`, the written paragraph's text after the edit (the parent's text with
-  the edit's UTF-16 range replaced), the written key, and the `readRevision` after the write;
-  nothing from a read is stored in it. A private `focusGeneration`, raised only by
-  `receive(.focused)`, is captured before `replace`; on a `.replaced` outcome with it unchanged,
-  record the `LastWrite` and call `receive(.edited(field))`, which dooms reads in flight and arms a
-  read. `LatestRead` gains `revision: Int`, the `readRevision` its read was taken at: `read()`
-  stores its captured `revision` in a private property just before `send(.snapshot(snapshot))`,
-  which reaches `apply(.revalidate)` in the same actor turn, and `.revalidate` builds
-  `LatestRead(snapshot, revision:)` from it. A private `writeState() -> WriteRecheck.State`, called
-  by `publish`, decides from the current state alone: `.notRechecked` when `focusGeneration` differs
-  from the write's; `.pending` while `latest` is not a read of its field with `revision` at least
-  the write's; otherwise it looks in `latest.paragraphs` for a paragraph at the offset whose text
-  has the same UTF-16 units as the written text, that the read holds whole (it starts after the
-  window's start or the window starts at 0, and ends before the window's end or the window ends at
-  the field's end) and that the scheduler checks (the snapshot holds the whole field, or it is the
-  caret's paragraph, found as `Paragraphs.around` finds it). None: remove every issue keyed to the
-  written key's paragraph (any chunk) and answer `.notRechecked`. Found: `.rechecked` once
-  `tracker.hasResults` holds for each of its chunk keys and no spelling or model job holds one, else
-  `.pending`. `publish` sets `write = WriteRecheck(issue: lastWrite?.issue, state:)` (`.none` with
-  no `LastWrite`), and `checked` is also false while it is `.pending`. The foreground and background
-  spelling wrappers call `publish()` after they clear their job, so the last job's end is seen
-  without another event.
+  `issue.parent.range.location`, the written paragraph's text after the write (the parent's text
+  with the same `writeText` in place of the same `writeRange` that `replace` was given, moved into
+  the parent's coordinates: location `issue.chunk.range.location + writeRange.location -
+  issue.parent.range.location`), the written key, and the `readRevision` after the write; nothing
+  from a read is stored in it. A private `focusGeneration`, raised only by `receive(.focused)`, is
+  captured before `replace`; on a `.replaced` outcome with it unchanged, record the `LastWrite` and
+  call `receive(.edited(field))`, which dooms reads in flight and arms a read. `LatestRead` gains
+  `revision: Int`, the `readRevision` its read was taken at: `read()` stores its captured `revision`
+  in a private property just before `send(.snapshot(snapshot))`, which reaches `apply(.revalidate)`
+  in the same actor turn, and `.revalidate` builds `LatestRead(snapshot, revision:)` from it. A
+  private `writeState() -> WriteRecheck.State`, called by `publish`, decides from the current state
+  alone: `.notRechecked` when `focusGeneration` differs from the write's; `.notRechecked` when the
+  newest current-revision read of the field after the write answered nil (`read()` records that
+  revision, as `unreadableRevision`, when `access.snapshot` returns nil and the revision is still
+  current; a stale nil changes nothing) and no newer read reached `latest`; `.pending` while
+  `latest` is not a read of its field with `revision` at least the write's; otherwise it looks in
+  `latest.paragraphs` for a paragraph at the offset whose text has the same UTF-16 units as the
+  written text, that the read holds whole (it starts after the window's start or the window starts
+  at 0, and ends before the window's end or the window ends at the field's end) and that the
+  scheduler checks (the snapshot holds the whole field, or it is the caret's paragraph, found as
+  `Paragraphs.around` finds it). None: remove every issue keyed to the written key's paragraph (any
+  chunk) and answer `.notRechecked`. Found: `.rechecked` once `tracker.hasResults` holds for each of
+  its chunk keys and no spelling or model job holds one, else `.pending`. `publish` sets `write =
+  WriteRecheck(issue: lastWrite?.issue, state:)` (`.none` with no `LastWrite`), and `checked` is
+  also false while it is `.pending`. The foreground and background spelling wrappers call
+  `publish()` after they clear their job, so the last job's end is seen without another event.
 - [ ] **Step 5: Implement the review side.** `ReviewMode` keeps the newest snapshot it is given
   (issues, checked, write) and the id it accepted; `suspended` and its comment go. Only a snapshot
   whose `write.issue` is the accepted id decides: `.notRechecked` closes, checked or not;
