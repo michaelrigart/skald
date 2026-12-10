@@ -515,14 +515,16 @@ public actor CheckPipeline {
             let keyGeneration = claudeKeyGeneration
             let (result, sent) = await ask(engine, request)
             if sent, let outcome = ClaudeOutcome(result) { claudeOutcome?(outcome) }
-            guard keyGeneration == claudeKeyGeneration else { return .dropped }
+            let sameKey = keyGeneration == claudeKeyGeneration
             switch result {
             case .success:
-                backoff.succeeded()
-                await updateClaudeStatus()
+                if sameKey {
+                    backoff.succeeded()
+                    await updateClaudeStatus()
+                }
                 return await judged(result, key, chunk: chunk, language: language, generation: generation, epoch: epoch, engine: .claude)
             case .failure(let failure):
-                guard let trouble = ClaudeTrouble(failure) else { return .dropped }
+                guard sameKey, let trouble = ClaudeTrouble(failure) else { return .dropped }
                 backoff.failed(trouble, text: chunk.text, at: timing.elapsed())
                 await updateClaudeStatus()
                 return await fallBack(request, key, chunk: chunk, language: language, generation: generation, epoch: epoch)

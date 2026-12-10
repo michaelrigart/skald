@@ -441,6 +441,21 @@ struct ClaudeTypingTests {
         #expect(await claude.texts == [dutch, dutch2])
     }
 
+    @Test func anAnswerOfTheOldKeyAfterAResetStillShowsItsResult() async {
+        let claude = FakeEngine.correcting(corrections, gated: true)
+        let rig = makeRig(claude: claude)
+        await rig.focus(dutch, caret: 3)
+        rig.pass()
+        await claude.waitForRequests(1)
+
+        await rig.pipeline.resetClaude()
+        await claude.open()
+        await rig.pipeline.drain()
+        let issues = await rig.modelIssues()
+        #expect(issues.map(\.word) == ["gisterren", "word"])
+        #expect(issues.map(\.engine) == [.claude, .claude])
+    }
+
     @Test func aPauseBeforeTheSendSendsNothing() async {
         let claude = FakeEngine.correcting(corrections)
         let rig = makeRig(claude: claude)
