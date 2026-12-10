@@ -137,6 +137,7 @@ public actor CheckPipeline {
     private var latest: LatestRead?
     private var appleUnavailable: UnavailableReason?
     private var backoff = ClaudeBackoff()
+    private var claudeKeyGeneration = 0
     /// The value last yielded on `claudeStatus`.
     private(set) var lastClaudeStatus = ClaudeStatus.quiet
 
@@ -204,6 +205,7 @@ public actor CheckPipeline {
     /// Call when the Claude key changes: the failures remembered so far were for another key.
     public func resetClaude() {
         backoff = ClaudeBackoff()
+        claudeKeyGeneration += 1
         refreshClaudeStatus()
     }
 
@@ -510,8 +512,10 @@ public actor CheckPipeline {
                 }
             }
             let engine = makeEngine(settings.claudeTypingModel)
+            let keyGeneration = claudeKeyGeneration
             let (result, sent) = await ask(engine, request)
             if sent, let outcome = ClaudeOutcome(result) { claudeOutcome?(outcome) }
+            guard keyGeneration == claudeKeyGeneration else { return .dropped }
             switch result {
             case .success:
                 backoff.succeeded()
