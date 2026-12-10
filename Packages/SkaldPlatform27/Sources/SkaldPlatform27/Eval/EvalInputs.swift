@@ -1,6 +1,19 @@
 import Foundation
 import SkaldCore
 
+public enum EvalSet {
+    public static func load(_ url: URL) throws(EvalUsageError) -> [EvalCase] {
+        let cases: [EvalCase]
+        do {
+            cases = try EvalScorer.loadJSONL(url)
+        } catch {
+            throw EvalUsageError(message: "cannot read \(url.path): \(error)")
+        }
+        guard !cases.isEmpty else { throw EvalUsageError(message: "no cases in \(url.path)") }
+        return cases
+    }
+}
+
 public enum EvalReplay {
     private struct Recorded: Decodable {
         let id: String

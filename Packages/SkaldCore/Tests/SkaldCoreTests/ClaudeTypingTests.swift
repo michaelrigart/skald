@@ -424,6 +424,38 @@ struct ClaudeTypingTests {
         #expect(await claude.texts == [dutch])
     }
 
+    @Test func aRejectionOfTheOldKeyAfterAResetCountsForNothing() async {
+        let claude = FakeEngine(gated: true) { _, _ in .failure(.unavailable(.claudeKeyRejected)) }
+        let rig = makeRig(claude: claude)
+        await rig.focus(dutch, caret: 3)
+        rig.pass()
+        await claude.waitForRequests(1)
+
+        await rig.pipeline.resetClaude()
+        await claude.open()
+        await rig.pipeline.drain()
+        #expect(await rig.pipeline.lastClaudeStatus.trouble == nil)
+
+        await rig.focus(dutch2, caret: 3)
+        await rig.check()
+        #expect(await claude.texts == [dutch, dutch2])
+    }
+
+    @Test func anAnswerOfTheOldKeyAfterAResetStillShowsItsResult() async {
+        let claude = FakeEngine.correcting(corrections, gated: true)
+        let rig = makeRig(claude: claude)
+        await rig.focus(dutch, caret: 3)
+        rig.pass()
+        await claude.waitForRequests(1)
+
+        await rig.pipeline.resetClaude()
+        await claude.open()
+        await rig.pipeline.drain()
+        let issues = await rig.modelIssues()
+        #expect(issues.map(\.word) == ["gisterren", "word"])
+        #expect(issues.map(\.engine) == [.claude, .claude])
+    }
+
     @Test func aPauseBeforeTheSendSendsNothing() async {
         let claude = FakeEngine.correcting(corrections)
         let rig = makeRig(claude: claude)

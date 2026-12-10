@@ -86,3 +86,61 @@ private let a = CGRect(x: 10, y: 100, width: 30, height: 14), b = a.offsetBy(dx:
     #expect(lags[0] as? Int == 30)
     #expect(lags[1] is NSNull)
 }
+
+#if DEBUG
+@Test func theDriveStaysOnItsField() {
+    let others = (1...11).map { "other \($0)" }
+    let point = CGPoint(x: 100, y: 200)
+    #expect(!ScrollDriveCheck.onTarget(frontmostPID: 2, drivePID: 1, hitChain: ["field"], field: "field", cursor: point, point: point))
+    #expect(ScrollDriveCheck.onTarget(frontmostPID: 1, drivePID: 1, hitChain: ["field"], field: "field", cursor: point, point: point))
+    #expect(ScrollDriveCheck.onTarget(frontmostPID: 1, drivePID: 1, hitChain: ["text", "field"], field: "field", cursor: point, point: point))
+    #expect(ScrollDriveCheck.onTarget(frontmostPID: 1, drivePID: 1, hitChain: Array(others.dropLast()) + ["field"], field: "field", cursor: point, point: point))
+    #expect(!ScrollDriveCheck.onTarget(frontmostPID: 1, drivePID: 1, hitChain: others + ["field"], field: "field", cursor: point, point: point))
+    #expect(!ScrollDriveCheck.onTarget(frontmostPID: 1, drivePID: 1, hitChain: ["other window", "app"], field: "field", cursor: point, point: point))
+    #expect(!ScrollDriveCheck.onTarget(frontmostPID: 1, drivePID: 1, hitChain: [], field: "field", cursor: point, point: point))
+    #expect(!ScrollDriveCheck.onTarget(frontmostPID: nil, drivePID: 1, hitChain: ["field"], field: "field", cursor: point, point: point))
+    #expect(!ScrollDriveCheck.onTarget(frontmostPID: 1, drivePID: 1, hitChain: ["field"], field: "field", cursor: nil, point: point))
+    #expect(!ScrollDriveCheck.onTarget(frontmostPID: 1, drivePID: 1, hitChain: ["field"], field: "field", cursor: CGPoint(x: 102, y: 200), point: point))
+    #expect(!ScrollDriveCheck.onTarget(frontmostPID: 1, drivePID: 1, hitChain: ["field"], field: "field", cursor: CGPoint(x: 98, y: 200), point: point))
+    #expect(!ScrollDriveCheck.onTarget(frontmostPID: 1, drivePID: 1, hitChain: ["field"], field: "field", cursor: CGPoint(x: 100, y: 202), point: point))
+    #expect(!ScrollDriveCheck.onTarget(frontmostPID: 1, drivePID: 1, hitChain: ["field"], field: "field", cursor: CGPoint(x: 100, y: 198), point: point))
+    #expect(ScrollDriveCheck.onTarget(frontmostPID: 1, drivePID: 1, hitChain: ["field"], field: "field", cursor: CGPoint(x: 101, y: 199), point: point))
+    #expect(ScrollDriveCheck.onTarget(frontmostPID: 1, drivePID: 1, hitChain: ["field"], field: "field", cursor: CGPoint(x: 99, y: 201), point: point))
+}
+
+@Test(arguments: ScrollKind.allCases)
+func aGestureStopsAtTheFirstEventOffItsField(kind: ScrollKind) async {
+    var asked = 0
+    var steps: [ScrollStep] = []
+    let finished = await ScrollDriveCheck.post(
+        kind, down: true,
+        onTarget: {
+            asked += 1
+            return asked == 1
+        },
+        emit: { steps.append($0) },
+        pause: { _ in }
+    )
+    #expect(!finished)
+    #expect(steps.count == 1)
+    #expect(asked == 2)
+}
+
+@Test func aMomentumGestureStopsAtItsFirstMomentumEventOffItsField() async {
+    var asked = 0
+    var steps: [ScrollStep] = []
+    let finished = await ScrollDriveCheck.post(
+        .momentum, down: true,
+        onTarget: {
+            asked += 1
+            return asked <= 8
+        },
+        emit: { steps.append($0) },
+        pause: { _ in }
+    )
+    #expect(!finished)
+    #expect(steps.count == 8)
+    #expect(steps.allSatisfy { $0.momentum == 0 })
+    #expect(asked == 9)
+}
+#endif

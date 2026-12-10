@@ -95,7 +95,7 @@ struct CardContent: Equatable {
     let kind: IssueKind
     let content: CardContent
     /// The other guesses' replacements, in order.
-    let alternatives: [String]
+    private(set) var alternatives: [String]
     /// Claude found the issue, so the card says so.
     let byClaude: Bool
     /// False in a read-only app, where Copy fix takes Accept's place.
@@ -270,6 +270,14 @@ struct CardContent: Equatable {
         case .finished, .notice: field == self.field
         case .closed: false
         }
+    }
+
+    /// Takes the alternatives the latest snapshot still holds for a ready card's issue, then answers `survives`.
+    func received(_ issues: [Issue], in field: FieldID?) -> Bool {
+        if phase == .ready, let latest = issues.first(where: { $0.id == id }) {
+            alternatives = latest.alternatives.map(\.replacement)
+        }
+        return survives(visible: Set(issues.map(\.id)), in: field)
     }
 
     /// A ready card is anchored to words that a window move or a scroll has moved; an edit ends a clipboard

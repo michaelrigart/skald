@@ -68,6 +68,8 @@ public struct CheckScheduler: Sendable {
     private var spellChecked: Set<ParagraphKey> = []
     /// The spell-checked keys that only the background pass has spelled: the caret's visit spells them again.
     private var spelledOnlyInBackground: Set<ParagraphKey> = []
+    /// The total length of each field at its last check.
+    private var lengths: [FieldID: Int] = [:]
     private var runningBackground: RunningCheck?
     private var backgroundQueue: [Chunk] = []
     private var lastBackgroundGeneration = 0
@@ -182,8 +184,11 @@ public struct CheckScheduler: Sendable {
 
     /// The spell-checked keys of this snapshot's field that the snapshot shows gone, by the tracker's rule.
     private mutating func forgetSpellingGone(from snapshot: FieldSnapshot, parents: [ParagraphKey: Paragraph]) {
+        let previousLength = lengths[snapshot.field]
+        lengths[snapshot.field] = snapshot.totalLength
         let gone = spellChecked.filter {
-            $0.field == snapshot.field && ParagraphKeys.locate($0, in: parents) == nil && ParagraphKeys.isGone($0, in: snapshot)
+            $0.field == snapshot.field && ParagraphKeys.locate($0, in: parents) == nil
+                && ParagraphKeys.isGone($0, in: snapshot, previousLength: previousLength)
         }
         spellChecked.subtract(gone)
         spelledOnlyInBackground.subtract(gone)
@@ -249,6 +254,7 @@ public struct CheckScheduler: Sendable {
         modelChecked.removeAll()
         spellChecked.removeAll()
         spelledOnlyInBackground.removeAll()
+        lengths.removeAll()
         dropBackground()
     }
 }

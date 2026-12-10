@@ -214,6 +214,12 @@ private let v1File = """
     #expect(!StudioEndpoint(api: .ollama, baseURL: "not a url", model: "m").isConfigured)
 }
 
+@Test func aStudioURLWithAQueryOrFragmentIsNotConfigured() {
+    #expect(!StudioEndpoint(api: .ollama, baseURL: "http://studio.local:11434?x=1", model: "m").isConfigured)
+    #expect(!StudioEndpoint(api: .ollama, baseURL: "https://studio.local/proxy#local", model: "m").isConfigured)
+    #expect(StudioEndpoint(api: .ollama, baseURL: "http://studio.local:11434/", model: "m").isConfigured)
+}
+
 @Test func removingANeverTouchWordIgnoresCase() {
     var settings = Settings()
     settings.addNeverTouch("Talos")

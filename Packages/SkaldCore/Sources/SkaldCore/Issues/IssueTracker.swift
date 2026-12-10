@@ -13,6 +13,8 @@ public struct IssueTracker: Sendable {
     /// The paragraphs of the field last revalidated that a spelling or model result was stored for, until they are
     /// cleared or gone. Revalidating another field drops the rest; focusing a field checks it again.
     private var resultKeys: Set<ParagraphKey> = []
+    /// The total length of each field at its last revalidate.
+    private var lengths: [FieldID: Int] = [:]
 
     public init() {}
 
@@ -41,6 +43,8 @@ public struct IssueTracker: Sendable {
     @discardableResult
     public mutating func revalidate(_ s: FieldSnapshot) -> [ParagraphKey] {
         suspended.remove(s.field)
+        let previousLength = lengths[s.field]
+        lengths[s.field] = s.totalLength
         let parents = ParagraphKeys.parents(in: s)
 
         var kept: [Issue] = []
@@ -65,7 +69,7 @@ public struct IssueTracker: Sendable {
                 ))
                 continue
             }
-            if ParagraphKeys.isGone(issue.key, in: s) {
+            if ParagraphKeys.isGone(issue.key, in: s, previousLength: previousLength) {
                 if !dropped.contains(issue.key) { dropped.append(issue.key) }
             } else {
                 kept.append(issue)
@@ -75,12 +79,12 @@ public struct IssueTracker: Sendable {
 
         for key in modelResults.keys where key.field == s.field {
             if ParagraphKeys.locate(key, in: parents) != nil { continue }
-            guard ParagraphKeys.isGone(key, in: s) else { continue }
+            guard ParagraphKeys.isGone(key, in: s, previousLength: previousLength) else { continue }
             modelResults[key] = nil
             if !dropped.contains(key) { dropped.append(key) }
         }
         resultKeys = resultKeys.filter { key in
-            key.field == s.field && (ParagraphKeys.locate(key, in: parents) != nil || !ParagraphKeys.isGone(key, in: s))
+            key.field == s.field && (ParagraphKeys.locate(key, in: parents) != nil || !ParagraphKeys.isGone(key, in: s, previousLength: previousLength))
         }
         return dropped
     }
@@ -101,6 +105,7 @@ public struct IssueTracker: Sendable {
         issues.removeAll()
         modelResults.removeAll()
         resultKeys.removeAll()
+        lengths.removeAll()
     }
 
     public mutating func clear(_ key: ParagraphKey) {

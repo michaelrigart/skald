@@ -177,6 +177,29 @@ import Testing
         #expect(asked == ["tea"] && card.phase == .closed)
     }
 
+    @Test func anOpenCardDropsAWithdrawnAlternative() async {
+        let full = spelling(guesses: ["the", "ten", "tea"])
+        let narrower = spelling(guesses: ["the", "ten"])
+        let latest = Issue(
+            id: full.id, key: full.key, parent: full.parent, chunk: full.chunk, edit: full.edit, source: full.source,
+            language: full.language, engine: full.engine, kind: full.kind, alternatives: narrower.alternatives
+        )
+        let readOnly = IssueCardModel(
+            issue: full, writes: false, clipboard: spy,
+            actions: .init(accept: { _, _ in .replaced }, dismiss: { _ in }, addToDictionary: { _ in }, hide: { _ in })
+        )
+        #expect(readOnly.received([latest], in: full.key.field))
+        #expect(readOnly.alternatives == ["ten"])
+        readOnly.copy(alternative: "tea")
+        #expect(spy.writes.isEmpty)
+
+        var asked: [String?] = []
+        let writable = card(full, accept: { _, text in asked.append(text); return .replaced })
+        #expect(writable.received([latest], in: full.key.field))
+        await writable.accept(alternative: "tea")
+        #expect(asked.isEmpty && writable.phase == .ready)
+    }
+
     @Test func aGuessTheCardDoesNotShowIsNotAccepted() async {
         var asked: [String?] = []
         let card = card(spelling(guesses: ["the", "ten", "tea"]), accept: { _, text in asked.append(text); return .replaced })

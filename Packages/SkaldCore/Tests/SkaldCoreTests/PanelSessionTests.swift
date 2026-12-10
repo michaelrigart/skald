@@ -69,7 +69,7 @@ private struct Rig {
         oracle: any WordOracle = misspelled(["en": ["teh"]]),
         confirmer: (any EditConfirming)? = nil,
         router live: LiveRouter? = nil,
-        app: String? = nil,
+        apps: PanelApps = PanelApps(frontmost: nil, captured: nil),
         fieldLanguage: Language? = nil
     ) {
         self.thisMac = thisMac
@@ -87,7 +87,7 @@ private struct Rig {
             engines: [.thisMac: thisMac, .macStudio: studio, .claude: claude],
             router: router,
             access: access,
-            app: app,
+            apps: apps,
             fieldLanguage: fieldLanguage
         )
     }
@@ -301,7 +301,7 @@ private func dutchRig(
 @Test func aSessionInAnAppKeptOnThisMacNeverRunsClaude() async {
     var settings = makeSettings(panelDefault: .claude)
     settings.appOverrides["com.example.chat"] = .thisMacOnly
-    let rig = Rig(text: flew, settings: settings, app: "com.example.chat")
+    let rig = Rig(text: flew, settings: settings, apps: PanelApps(frontmost: "com.example.chat", captured: nil))
 
     guard case .revised(_, _, let engine) = await rig.session.run(.fix, on: nil) else { Testing.Issue.record("not revised"); return }
     #expect(engine == .thisMac)
@@ -309,7 +309,7 @@ private func dutchRig(
     #expect(await rig.claude.requests.isEmpty)
 
     let unready = FakeEngine { _, _ in .failure(.unavailable(.modelNotReady)) }
-    let failing = Rig(text: flew, settings: settings, thisMac: unready, app: "com.example.chat")
+    let failing = Rig(text: flew, settings: settings, thisMac: unready, apps: PanelApps(frontmost: "com.example.chat", captured: nil))
     #expect(await failing.session.run(.fix, on: nil) == .unavailable(.thisMac, .modelNotReady, alternatives: []))
     #expect(await failing.claude.requests.isEmpty)
 }
@@ -318,13 +318,31 @@ private func dutchRig(
 func anAppKeptOnThisMacWhileARunIsUnderWaySendsNothingMore(_ action: EngineAction) async {
     let chat = "com.example.chat"
     let claude = FakeEngine.correcting(["teh": "the"], gated: true)
-    let rig = Rig(text: flew + "\n\n" + dutch, claude: claude, app: chat)
+    let rig = Rig(text: flew + "\n\n" + dutch, claude: claude, apps: PanelApps(frontmost: chat, captured: nil))
     let run = Task { await rig.session.run(action, on: .claude) }
     await claude.waitForRequests(1)
 
     var kept = makeSettings()
     kept.appOverrides[chat] = .thisMacOnly
     await rig.router.set(makeRouter(kept))
+    await claude.open()
+
+    #expect(await run.value == .unavailable(.claude, .keptOnThisMac, alternatives: [.thisMac]))
+    #expect(await claude.requests.count == 1)
+}
+
+@Test(arguments: ["com.example.chat", "com.example.notes"])
+func aSessionWhoseFrontmostAppIsKeptOnThisMacMidRunSendsNothingMore(_ kept: String) async {
+    let chat = "com.example.chat"
+    let notes = "com.example.notes"
+    let claude = FakeEngine.correcting(["teh": "the"], gated: true)
+    let rig = Rig(text: flew + "\n\n" + dutch, claude: claude, apps: PanelApps(frontmost: chat, captured: notes))
+    let run = Task { await rig.session.run(.fix, on: .claude) }
+    await claude.waitForRequests(1)
+
+    var settings = makeSettings()
+    settings.appOverrides[kept] = .thisMacOnly
+    await rig.router.set(makeRouter(settings))
     await claude.open()
 
     #expect(await run.value == .unavailable(.claude, .keptOnThisMac, alternatives: [.thisMac]))

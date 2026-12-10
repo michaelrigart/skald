@@ -62,6 +62,9 @@ struct PastePlan {
         case clipboardChangedBeforePaste
         case rechecked(RecheckPost)
         case read(Read, elapsed: Duration)
+        /// Main actor, after `awaitProof`: whether the field was found to show the paste by the time the writer's
+        /// immediate check of the registered restore returned.
+        case proof(shown: Bool)
         case cancelled
     }
 
@@ -80,7 +83,7 @@ struct PastePlan {
         case poll(after: Duration)
         case restoreClipboard
         case restoreCaret(WriteEnd)
-        /// Leave the replacement on the clipboard until the field shows it.
+        /// Leave the replacement on the clipboard until the field shows it, then check the field once.
         case awaitProof
         case finish(ReplaceOutcome)
     }
@@ -97,6 +100,7 @@ struct PastePlan {
     private var stageRequested = false
     private var recheckRequested = false
     private var postRequested = false
+    private var awaitingProof = false
     private var finished = false
 
     /// `changesText` is false when the replacement shows as the text at the range: the field would show the expected
@@ -114,6 +118,12 @@ struct PastePlan {
 
     mutating func next(_ input: Input) -> [Step] {
         guard !finished else { return [] }
+        if awaitingProof {
+            guard case .proof(let shown) = input else { return [] }
+            awaitingProof = false
+            finished = true
+            return shown ? [.restoreCaret(.confirmed), .finish(.replaced)] : [.finish(.unconfirmed)]
+        }
         switch input {
         case .clipboard(let restorable):
             return restorable ? [.watchQuiet] : abort(.clipboardBusy, "the clipboard holds concealed or promised content")
@@ -166,6 +176,8 @@ struct PastePlan {
                 postRequested = true
                 return [.poll(after: .zero)]
             }
+        case .proof:
+            return []
         case .read(.expected, _):
             guard postRequested else { return [] }
             finished = true
@@ -192,8 +204,8 @@ struct PastePlan {
     }
 
     private mutating func unconfirmed() -> [Step] {
-        finished = true
-        return [.awaitProof, .finish(.unconfirmed)]
+        awaitingProof = true
+        return [.awaitProof]
     }
 }
 
@@ -267,6 +279,18 @@ struct QueuedPasteTarget<Jobs: PasteJobs>: PasteTarget {
 final class PendingRestore {
     let swap: PasteboardSwap
     let target: any PasteTarget
+    /// Set by any `fieldChanged` read that found the field showing the paste, whoever then owns the restore.
+    private(set) var shown = false
+    /// What happened to the clipboard, set by the call that restored it or found it changed.
+    private(set) var restoration: PasteboardSwap.Restoration?
+
+    func markShown() {
+        shown = true
+    }
+
+    func resolve(_ restoration: PasteboardSwap.Restoration) {
+        self.restoration = restoration
+    }
 
     init(swap: PasteboardSwap, target: any PasteTarget) {
         self.swap = swap
@@ -366,10 +390,17 @@ final class PasteWriter {
             case .restoreCaret(let end):
                 await target.restoreCaret(end, user: user)
             case .awaitProof:
+                var shown = false
                 if let swap {
-                    pending[field] = PendingRestore(swap: swap, target: target)
-                    report.kept = true
+                    let waiting = PendingRestore(swap: swap, target: target)
+                    pending[field] = waiting
+                    await fieldChanged(field)
+                    report.kept = pending[field] === waiting
+                    report.restoration = waiting.restoration
+                    shown = waiting.shown
+                    if shown { report.confirmedAfter = clock.now() - postedAt }
                 }
+                input = .proof(shown: shown)
             case .finish(let outcome):
                 log(outcome, report: report, abort: plan.abortReason, app: field.app)
                 return outcome
@@ -384,15 +415,19 @@ final class PasteWriter {
     @discardableResult
     func fieldChanged(_ field: FieldID) async -> PasteboardSwap.Restoration? {
         guard let waiting = pending[field] else { return nil }
+        let read = await waiting.target.read()
+        if read == .expected { waiting.markShown() }
+        guard pending[field] === waiting else { return nil }
         guard waiting.swap.holdsStage else {
             pending[field] = nil
+            waiting.resolve(.leftAlone)
             PlatformLog.access.notice("pending restore: \(field.app, privacy: .public): the clipboard changed since the paste, left alone")
             return .leftAlone
         }
-        let read = await waiting.target.read()
-        guard pending[field] === waiting, read == .expected else { return nil }
+        guard read == .expected else { return nil }
         pending[field] = nil
         let restoration = waiting.swap.restore()
+        waiting.resolve(restoration)
         PlatformLog.access.notice("pending restore: \(field.app, privacy: .public): the field shows the paste, \(Self.describe(restoration), privacy: .public)")
         return restoration
     }

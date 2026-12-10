@@ -53,7 +53,8 @@ public struct StudioEndpoint: Codable, Equatable, Sendable {
     public var isConfigured: Bool {
         guard let url = URL(string: baseURL),
               let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
-              let host = url.host, !host.isEmpty else { return false }
+              let host = url.host, !host.isEmpty,
+              url.query == nil, url.fragment == nil else { return false }
         return !model.isEmpty
     }
 }

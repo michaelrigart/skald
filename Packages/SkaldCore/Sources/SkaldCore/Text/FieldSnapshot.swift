@@ -101,15 +101,17 @@ public enum ParagraphKeys {
 
     /// True when a read shows that `key`, which `locate` did not find in it, is gone: any key of a whole-field
     /// read, an occurrence key of any read (the field grew past the read limit and its keys changed kind), and a
-    /// location key whose paragraph lies inside the read's window or past the field's end.
-    static func isGone(_ key: ParagraphKey, in s: FieldSnapshot) -> Bool {
+    /// location key whose paragraph lies inside the read's window or past the field's end, or outside it when the
+    /// field's total length differs from `previousLength`, the length at the read before, if any.
+    static func isGone(_ key: ParagraphKey, in s: FieldSnapshot, previousLength: Int?) -> Bool {
         switch key.position {
         case .occurrence:
             return true
         case .location(let location):
             let window = s.offset...(s.offset + s.text.utf16.count)
             let end = location + key.text.utf16.count
-            return s.holdsWholeField || end > s.totalLength || (window.contains(location) && window.contains(end))
+            let lengthChanged = previousLength.map { $0 != s.totalLength } ?? false
+            return s.holdsWholeField || end > s.totalLength || lengthChanged || (window.contains(location) && window.contains(end))
         }
     }
 

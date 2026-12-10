@@ -124,6 +124,27 @@ private func filled() -> NSPasteboard {
     }
 }
 
+@MainActor @Test func concealedOrTransientItemsAreNeverRead() {
+    for marker in ["org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType"] {
+        let pasteboard = privatePasteboard()
+        defer { pasteboard.releaseGlobally() }
+        pasteboard.clearContents()
+        pasteboard.writeObjects([
+            item([(.string, Data("plain".utf8))]),
+            item([(.string, Data("secret".utf8)), (NSPasteboard.PasteboardType(marker), Data())]),
+        ])
+        var reads: [String] = []
+        let swap = PasteboardSwap(pasteboard, read: { item, type in
+            reads.append(type.rawValue)
+            return item.data(forType: type)
+        })
+        #expect(reads.isEmpty, "\(marker)")
+        #expect(!swap.canRestoreFaithfully, "\(marker)")
+        #expect(swap.stage(stagedText) == .unrestorable)
+        #expect(contents(of: pasteboard).last?["public.utf8-plain-text"] == Data("secret".utf8))
+    }
+}
+
 @MainActor @Test func anOrdinaryOrEmptyClipboardCanBeRestoredFaithfully() {
     let pasteboard = filled()
     defer { pasteboard.releaseGlobally() }

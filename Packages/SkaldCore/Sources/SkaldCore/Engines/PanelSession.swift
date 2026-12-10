@@ -23,7 +23,7 @@ public actor PanelSession {
     private let engines: [EngineKind: any Engine]
     private let router: LiveRouter
     private let access: (any TextAccess)?
-    private let app: String?
+    private let apps: PanelApps
     private let fieldLanguage: Language?
 
     private var chosenLanguage: Language?
@@ -40,7 +40,7 @@ public actor PanelSession {
         engines: [EngineKind: any Engine],
         router: LiveRouter,
         access: (any TextAccess)?,
-        app: String?,
+        apps: PanelApps,
         fieldLanguage: Language? = nil
     ) {
         self.capture = capture
@@ -52,7 +52,7 @@ public actor PanelSession {
         self.engines = engines
         self.router = router
         self.access = access
-        self.app = app
+        self.apps = apps
         self.fieldLanguage = fieldLanguage
     }
 
@@ -93,7 +93,8 @@ public actor PanelSession {
         let parts = PanelText.paragraphs(text)
         guard let languages = languages(of: parts) else { return .needsLanguage }
         let kind: EngineKind
-        switch await router.current.panel(requested: requested, app: app) {
+        let current = await router.current
+        switch current.panel(requested: requested, app: current.panelApp(apps)) {
         case .use(let engine): kind = engine
         case let .unavailable(engine, reason, alternatives): return .unavailable(engine, reason, alternatives: alternatives)
         }
@@ -105,7 +106,8 @@ public actor PanelSession {
             guard !Task.isCancelled else { return .failed(.cancelled) }
             return .revised(text: revised, edits: TextDiff.edits(from: text, to: revised), engine: kind)
         } catch .unavailable(let reason) {
-            return .unavailable(kind, reason, alternatives: await router.current.alternatives(to: kind, app: app))
+            let current = await router.current
+            return .unavailable(kind, reason, alternatives: current.alternatives(to: kind, app: current.panelApp(apps)))
         } catch {
             return .failed(error)
         }
@@ -178,7 +180,8 @@ public actor PanelSession {
 
     /// Read before every request, since the app's mode can change while a run is under way.
     private func stillAllowed(_ kind: EngineKind) async throws(EngineFailure) {
-        if case .unavailable(_, let reason, _) = await router.current.panel(requested: kind, app: app) { throw .unavailable(reason) }
+        let current = await router.current
+        if case .unavailable(_, let reason, _) = current.panel(requested: kind, app: current.panelApp(apps)) { throw .unavailable(reason) }
     }
 
     // MARK: Languages

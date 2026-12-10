@@ -7,6 +7,17 @@ public enum PanelRoute: Equatable, Sendable {
     case unavailable(EngineKind, UnavailableReason, alternatives: [EngineKind])
 }
 
+/// The two apps a panel run involves: the one frontmost at the hotkey press and the one whose field was captured.
+public struct PanelApps: Sendable, Equatable {
+    public let frontmost: String?
+    public let captured: String?
+
+    public init(frontmost: String?, captured: String?) {
+        self.frontmost = frontmost
+        self.captured = captured
+    }
+}
+
 public struct EngineRouter: Sendable {
     private let settings: Settings
     private let appleAvailability: UnavailableReason?
@@ -45,7 +56,7 @@ public struct EngineRouter: Sendable {
 
     public func panel(requested: EngineKind?, app: String?) -> PanelRoute {
         let engine = requested ?? panelDefault(app: app)
-        if keptOnThisMac(app), engine != .thisMac {
+        if isKeptOnThisMac(app), engine != .thisMac {
             return .unavailable(engine, .keptOnThisMac, alternatives: alternatives(to: engine, app: app))
         }
         guard let reason = unavailableReason(engine) else { return .use(engine) }
@@ -53,20 +64,28 @@ public struct EngineRouter: Sendable {
     }
 
     public func alternatives(to engine: EngineKind, app: String?) -> [EngineKind] {
-        let candidates = keptOnThisMac(app) ? [EngineKind.thisMac] : EngineKind.allCases
+        let candidates = isKeptOnThisMac(app) ? [EngineKind.thisMac] : EngineKind.allCases
         return candidates.filter { $0 != engine && unavailableReason($0) == nil }
     }
 
     public func pickerEngines(app: String?) -> [EngineKind] {
-        if keptOnThisMac(app) { return [.thisMac] }
+        if isKeptOnThisMac(app) { return [.thisMac] }
         return [.thisMac] + (settings.studio.isConfigured ? [.macStudio] : []) + [.claude]
     }
 
     public func panelDefault(app: String?) -> EngineKind {
-        keptOnThisMac(app) ? .thisMac : settings.panelDefaultEngine
+        isKeptOnThisMac(app) ? .thisMac : settings.panelDefaultEngine
     }
 
-    private func keptOnThisMac(_ app: String?) -> Bool {
+    /// The app whose policy governs a panel run: the captured app if it is kept on This Mac, else the frontmost
+    /// app if it is, else the captured app, else the frontmost one.
+    public func panelApp(_ apps: PanelApps) -> String? {
+        if isKeptOnThisMac(apps.captured) { return apps.captured }
+        if isKeptOnThisMac(apps.frontmost) { return apps.frontmost }
+        return apps.captured ?? apps.frontmost
+    }
+
+    public func isKeptOnThisMac(_ app: String?) -> Bool {
         app.map { settings.mode(app: $0) == .thisMacOnly } ?? false
     }
 

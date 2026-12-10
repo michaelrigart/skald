@@ -50,4 +50,24 @@ struct EvalOutputFilesTests {
         defer { try? FileManager.default.removeItem(at: out) }
         try EvalOutputFiles.requireFresh(options(.claude, out: out.path))
     }
+
+    @Test func anEmptySetIsAUsageError() throws {
+        for content in ["", "  \n\t\n"] {
+            let set = temporaryFile("set.jsonl")
+            try content.write(to: set, atomically: true, encoding: .utf8)
+            defer { try? FileManager.default.removeItem(at: set) }
+            #expect(throws: EvalUsageError(message: "no cases in \(set.path)")) { try EvalSet.load(set) }
+        }
+        let missing = temporaryFile("missing.jsonl")
+        do throws(EvalUsageError) {
+            _ = try EvalSet.load(missing)
+            Issue.record("a missing set loaded")
+        } catch {
+            #expect(error.message.hasPrefix("cannot read \(missing.path)"))
+        }
+        let one = temporaryFile("one.jsonl")
+        try #"{"id":"a","lang":"nl","text":"x","ref":"x"}"#.write(to: one, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: one) }
+        #expect(try EvalSet.load(one).map(\.id) == ["a"])
+    }
 }

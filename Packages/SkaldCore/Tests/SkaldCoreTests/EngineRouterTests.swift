@@ -257,6 +257,36 @@ func anAppWithoutABundleIdentifierNeverGoesToClaude(_ app: String) {
     #expect(router(thermalPaused: true).canConfirmOnDevice == false)
 }
 
+enum PanelAppMode: CaseIterable, Sendable {
+    case on, thisMacOnly, noApp, unknownApp
+
+    func app(_ id: String) -> String? {
+        switch self {
+        case .on, .thisMacOnly: id
+        case .noApp: nil
+        case .unknownApp: FieldID.unknownApp
+        }
+    }
+}
+
+@Test(arguments: PanelAppMode.allCases, PanelAppMode.allCases)
+func thePanelAppIsTheStricterOfTheTwo(_ frontmost: PanelAppMode, _ captured: PanelAppMode) {
+    let frontmostApp = "com.example.front"
+    let capturedApp = "com.example.captured"
+    let apps = PanelApps(frontmost: frontmost.app(frontmostApp), captured: captured.app(capturedApp))
+    let router = router(
+        configure: {
+            $0.studio = studio
+            if frontmost == .thisMacOnly { $0.appOverrides[frontmostApp] = .thisMacOnly }
+            if captured == .thisMacOnly { $0.appOverrides[capturedApp] = .thisMacOnly }
+        },
+        key: true
+    )
+    let kept = frontmost == .thisMacOnly || captured == .thisMacOnly
+    #expect(router.pickerEngines(app: router.panelApp(apps)) == (kept ? [.thisMac] : [.thisMac, .macStudio, .claude]))
+    #expect(router.isKeptOnThisMac(router.panelApp(apps)) == kept)
+}
+
 @Test func anAppKeptOnThisMacOffersOnlyThisMacInThePanel() {
     let router = router(
         configure: { $0.panelDefaultEngine = .claude; $0.studio = studio; $0.appOverrides[chat] = .thisMacOnly }, key: true

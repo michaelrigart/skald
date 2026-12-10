@@ -308,6 +308,26 @@ private func longParagraph() -> String {
     #expect(tracker.visible(in: fieldA).map(\.word) == ["is"])
 }
 
+@Test func anOutOfWindowIssueIsDroppedWhenTheFieldsLengthChanges() {
+    let filler = String(repeating: String(repeating: "a", count: 99) + "\n", count: 590)
+    let full = "They is ready\n" + filler + "Zij zijn klaar"
+    let total = full.utf16.count
+    let windowA = TextRange(location: 0, length: 10_000)
+    let windowB = ReadWindow.range(totalLength: total, caret: total - 5, limit: 100, radius: 5_000)
+    #expect(windowB.location > windowA.end)
+
+    let atEnd = windowSnapshot(full, windowB)
+    let lastIndex = ParagraphKeys.keyed(atEnd).count - 1
+    let lastKey = ParagraphKeys.keyed(atEnd)[lastIndex].0
+    var tracker = IssueTracker()
+    tracker.setSpelling([issue(in: atEnd, paragraph: lastIndex, replacing: "zijn", with: "is")], for: lastKey)
+    #expect(tracker.revalidate(atEnd).isEmpty)
+
+    let dropped = tracker.revalidate(windowSnapshot("X\n" + full, windowA))
+    #expect(dropped == [lastKey])
+    #expect(tracker.visible(in: fieldA).isEmpty)
+}
+
 @Test func issuesInsideTheWindowAreDroppedWhenTheirParagraphIsGone() {
     let full = "They is ready\n" + String(repeating: "b\n", count: 20_000)
     let first = windowSnapshot(full, TextRange(location: 0, length: 100))

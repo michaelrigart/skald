@@ -284,9 +284,8 @@ final class CompositionRoot {
             }
             let writes = if let capture { await textAccess.capabilities(for: capture.field.app).contains(.cleanWrite) } else { false }
             let fieldLanguage = if let focused { await pipeline.lastConfidentLanguage(for: focused) } else { nil as Language? }
-            let app = source?.bundleIdentifier
             let router = await liveRouter.current
-            let picker = router.pickerEngines(app: app)
+            let policy = PanelPolicy.make(frontmost: source?.bundleIdentifier, capture: capture, router: router)
             let session = PanelSession(
                 capture: capture,
                 text: text,
@@ -297,7 +296,7 @@ final class CompositionRoot {
                 engines: engines,
                 router: liveRouter,
                 access: capture == nil ? nil : textAccess,
-                app: app,
+                apps: policy.apps,
                 fieldLanguage: fieldLanguage
             )
             let target = capture.map { capture in
@@ -309,11 +308,16 @@ final class CompositionRoot {
                     return await textAccess.waitForFocus(on: capture.field, timeout: .seconds(1))
                 }
             }
-            var opening = PanelOpening(session: session, text: text, target: target, engines: picker, engine: router.panelDefault(app: app))
+            var opening = PanelOpening(session: session, text: text, target: target, engines: policy.picker, engine: policy.defaultEngine)
             opening.needsLanguage = await session.needsLanguage()
             if content == .unreadable { opening.notice = PanelController.unreadableNotice }
             if case .clipboard = content { opening.fromClipboard = true }
-            if let source, let app, settings.mode(app: app) == .thisMacOnly { opening.keptOnThisMac = source.localizedName ?? app }
+            if let keptApp = policy.keptApp {
+                let name = keptApp == source?.bundleIdentifier
+                    ? source?.localizedName
+                    : NSRunningApplication.runningApplications(withBundleIdentifier: keptApp).first?.localizedName
+                opening.keptOnThisMac = name ?? keptApp
+            }
             let opened = panel.open(opening, reserved: reserved)
             Log.ui.notice("panel opened: \(opened, privacy: .public), field \(capture != nil, privacy: .public), writes \(writes, privacy: .public)")
         }
