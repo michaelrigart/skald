@@ -61,6 +61,8 @@ public struct CheckScheduler: Sendable {
     private let pause: Duration
     private var currentField: FieldID?
     private var isPaused = false
+    /// Whether the read to come may check the field's text again. A caret move owes none: what is checked stays checked.
+    private(set) var owesRead = false
     private var running: RunningCheck?
     private var queue: [Chunk] = []
     private var lastGeneration = 0
@@ -91,6 +93,7 @@ public struct CheckScheduler: Sendable {
             return []
         case .field(.edited(let field)):
             guard field == currentField else { return [] }
+            owesRead = true
             return [.suspendIssues(field), .armTimer(deadline: now + pause)]
         case .field(.caretMoved(let field)):
             guard field == currentField else { return [] }
@@ -128,8 +131,10 @@ public struct CheckScheduler: Sendable {
             return resume(at: now)
         case .reread:
             guard currentField != nil else { return [] }
+            owesRead = true
             return [.armTimer(deadline: now + pause)]
         case .recheck:
+            owesRead = true
             var effects = cancelRunning()
             effects.append(.clearIssues)
             forgetEverything()
@@ -154,16 +159,19 @@ public struct CheckScheduler: Sendable {
         dropBackground()
         spellChecked.removeAll()
         spelledOnlyInBackground.removeAll()
+        owesRead = field != nil
         if field != nil { effects.append(.armTimer(deadline: now + pause)) }
         return effects
     }
 
     private mutating func resume(at now: Duration) -> [SchedulerEffect] {
         isPaused = false
+        owesRead = true
         return [.armTimer(deadline: now + pause)]
     }
 
     private mutating func check(_ snapshot: FieldSnapshot) -> [SchedulerEffect] {
+        owesRead = false
         var effects: [SchedulerEffect] = [.revalidate(snapshot)]
         let keyed = ParagraphKeys.keyed(snapshot)
         forgetSpellingGone(from: snapshot, parents: ParagraphKeys.parents(keyed))

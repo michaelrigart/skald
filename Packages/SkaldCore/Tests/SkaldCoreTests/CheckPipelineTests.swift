@@ -1495,6 +1495,97 @@ extension CheckPipelineTests {
         #expect(await rig.pipeline.lastPublished.checked == true)
     }
 
+    // MARK: A recheck cut short
+
+    @Test func aRerouteWhileTheWrittenParagraphIsSpelledKeepsItPending() async throws {
+        let settings = makeSettings(model: false)
+        let rig = Rig(settings, guesses: tehGuesses)
+        let issue = try await holdTheRecheckOfAWrite(rig)
+        await rig.update(settings)
+        await rig.spelling.release(sawThe)
+        await rig.pipeline.drain()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .pending))
+        #expect(await rig.pipeline.lastPublished.checked == false)
+
+        await rig.check()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .rechecked))
+        #expect(await rig.pipeline.lastPublished.checked == true)
+    }
+
+    @Test func aRerouteDuringTheWrittenParagraphsModelCheckKeepsItPending() async throws {
+        let settings = makeSettings()
+        let rig = Rig(settings, engine: .correcting(["teh": "the"], gated: true), guesses: tehGuesses)
+        await rig.focus(sawTeh, caret: 3)
+        rig.pass()
+        await rig.engine.waitForRequests(1)
+        let issue = try #require(await rig.visible().first { $0.source == .spelling })
+        #expect(await rig.pipeline.accept(issue.id) == .replaced)
+        await rig.engine.release(0)
+        await rig.pipeline.drain()
+        await rig.access.set(sawThe, caret: 3, in: fieldA)
+        rig.pass()
+        await rig.engine.waitForRequests(2)
+
+        await rig.update(settings)
+        await rig.engine.release(1)
+        await rig.pipeline.drain()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .pending))
+        #expect(await rig.pipeline.lastPublished.checked == false)
+
+        rig.pass()
+        await rig.engine.waitForRequests(3)
+        await rig.engine.release(2)
+        await rig.pipeline.drain()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .rechecked))
+        #expect(await rig.pipeline.lastPublished.checked == true)
+    }
+
+    @Test func aLateEditNoticeKeepsTheWritePending() async throws {
+        let rig = rigWithSpelling()
+        let issue = try await holdTheRecheckOfAWrite(rig)
+        await rig.pipeline.receive(.edited(fieldA))
+        await rig.spelling.release(sawThe)
+        await rig.pipeline.drain()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .pending))
+        #expect(await rig.pipeline.lastPublished.checked == false)
+
+        await rig.check()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .rechecked))
+        #expect(await rig.pipeline.lastPublished.checked == true)
+    }
+
+    @Test func aWriteStaysRecheckedWhenNoReadIsOwed() async throws {
+        let settings = makeSettings(model: false)
+        let rig = Rig(settings, guesses: tehGuesses)
+        await rig.focus(sawTeh, caret: 3)
+        await rig.check()
+        let (issue, after) = try await acceptFirstIssue(of: sawTeh, in: sawTeh, rig)
+        await rig.access.set(after, caret: 3, in: fieldA)
+        await rig.check()
+
+        await rig.update(settings)
+        await rig.pipeline.drain()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .rechecked))
+        #expect(await rig.pipeline.lastPublished.checked == true)
+
+        await rig.pipeline.receive(.caretMoved(fieldA))
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .rechecked))
+        #expect(await rig.pipeline.lastPublished.checked == true)
+    }
+
+    /// Accepts `sawTeh`'s issue and holds the spelling of the corrected paragraph that the read after the write starts.
+    private func holdTheRecheckOfAWrite(_ rig: Rig) async throws -> Issue {
+        await rig.focus(sawTeh, caret: 3)
+        await rig.check()
+        let (issue, after) = try await acceptFirstIssue(of: sawTeh, in: sawTeh, rig)
+        #expect(after == sawThe)
+        await rig.access.set(after, caret: 3, in: fieldA)
+        await rig.spelling.hold(after)
+        rig.pass()
+        await rig.spelling.waitForCalls(of: after, 1)
+        return issue
+    }
+
     // MARK: A write no read can show
 
     @Test func aWriteFarAfterTheCaretsWindowIsNotRechecked() async throws {

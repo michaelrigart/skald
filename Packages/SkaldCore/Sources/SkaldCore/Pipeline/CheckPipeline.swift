@@ -862,7 +862,7 @@ public actor CheckPipeline {
         let keys = ParagraphKeys.chunkKeys(of: paragraph, key: key).map(\.0)
         let checking = keys.contains { spellingJobs[$0] != nil } || modelJobs.values.contains { keys.contains($0.key) }
             || scheduler.isChecking(keys)
-        if checking { return .pending }
+        if checking || scheduler.owesRead { return .pending }
         return tracker.hasResults(for: keys, in: write.field) ? .rechecked : .notRechecked
     }
 
