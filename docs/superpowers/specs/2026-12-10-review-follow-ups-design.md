@@ -130,22 +130,22 @@ Each fix restores one invariant, stated here and in its commit.
   finished; `checked` is false while it is pending. The read holds the written paragraph when it has
   a paragraph that starts exactly at the written offset with exactly the written text, holds it
   whole (a line break or the field's start before it, and a line break or the field's end after it,
-  inside the window), and Skald checks it (the read holds the whole field and no spelling job found
-  spelling off for one of its chunks, or it is the caret's paragraph; Decisions 1 and 4).
-  *Rechecked* when it does and that paragraph has a result for every chunk and no check running.
-  *Not rechecked* when the focus left the field since the write, the field could not be read after
-  it, or the read does not hold the written paragraph (the offset lies outside the window or at its
-  end, the window cuts it, it is away from the caret in a field over the read limit or in a language
-  Skald does not spell, its text or position changed, or the write left no paragraph there). At the
-  accept the scheduler also forgets every chunk key of the paragraph as it was before the write, so
-  that text is spelled and model-checked again whenever a read shows it, after an undo too, even
-  when a check of it that started before the accept ends after it; the paragraph's other issues
-  follow the usual read rules (a read that covers the paragraph drops them, and one that does not
-  keeps them only while the field's length is unchanged, (2); Decision 3). `ReviewMode` keeps the
-  newest snapshot it is given and, after its accept, decides only from one whose write names the
-  issue it accepted: not rechecked closes, checked or not; rechecked and checked goes on along that
-  snapshot's list; anything else waits (Decision 2). Its `suspended` flag goes. The 8 s wait stays
-  as the fallback.
+  inside the window), and Skald checks it (the read holds the whole field, or it is the caret's
+  paragraph; Decision 1), in its language: where a chunk's spelling job found spelling off, only a
+  model check of the caret's paragraph can recheck it (Decision 4). *Rechecked* when it does and
+  that paragraph has a result for every chunk and no check running. *Not rechecked* when the focus
+  left the field since the write, the field could not be read after it, or the read does not hold
+  the written paragraph (the offset lies outside the window or at its end, the window cuts it, it is
+  away from the caret in a field over the read limit or in a language Skald does not check there,
+  its text or position changed, or the write left no paragraph there). At the accept the scheduler
+  also forgets every chunk key of the paragraph as it was before the write, so that text is spelled
+  and model-checked again whenever a read shows it, after an undo too, even when a check of it that
+  started before the accept ends after it; the paragraph's other issues follow the usual read rules
+  (a read that covers the paragraph drops them, and one that does not keeps them only while the
+  field's length is unchanged, (2); Decision 3). `ReviewMode` keeps the newest snapshot it is given
+  and, after its accept, decides only from one whose write names the issue it accepted: not
+  rechecked closes, checked or not; rechecked and checked goes on along that snapshot's list;
+  anything else waits (Decision 2). Its `suspended` flag goes. The 8 s wait stays as the fallback.
 - **Read window (2).** *A location key outside the read window survives a read only when the
   field's length is what it was at the read before.* `ParagraphKeys.isGone` takes the previous
   length; `IssueTracker` and `CheckScheduler`, its two callers, keep the last length per field.
@@ -192,13 +192,15 @@ Test first for each fix; each test fails with its fix reverted.
   paragraph's spelling held: `checked` stays false and the write pending until it is released, then
   it is rechecked; a windowed field written outside the next read's window: not rechecked; not
   rechecked too for a window that ends exactly at the written offset or cuts the paragraph, a line
-  inserted before it, an edit of it, a focus round trip, and a paragraph away from the caret whose
-  language Skald does not spell (Decision 4). A field that could not be read before the accept, or
-  whose nil read a successful one follows, still reaches rechecked. An undo, at once or after a read
-  in another window, is spelled again; with model checks on, also when the model check of the old
-  text ends after the accept. `ReviewModeTests`: a write and its recheck merged into one checked
-  snapshot still advance; a write not rechecked closes the mode, also in an unchecked snapshot; a
-  snapshot naming another issue's write is never used.
+  inserted before it, an edit of it, a focus round trip, a paragraph away from the caret whose
+  language Skald does not spell, and the caret's paragraph in a language neither spelled nor
+  model-checked; the caret's paragraph in a language only the model checks is rechecked once that
+  check ends (Decision 4). A field that could not be read before the accept, or whose nil read a
+  successful one follows, still reaches rechecked. An undo, at once or after a read in another
+  window, is spelled again; with model checks on, also when the model check of the old text ends
+  after the accept. `ReviewModeTests`: a write and its recheck merged into one checked snapshot
+  still advance; a write not rechecked closes the mode, also in an unchecked snapshot; a snapshot
+  naming another issue's write is never used.
 - 2: `IssueTrackerTests`, a windowed read, then a read of the field with text inserted before the
   window: the out-of-window issue is dropped.
 - 18: `ClaudeTypingTests`, a request held by its engine, `resetClaude`, then a key-rejected
@@ -276,10 +278,11 @@ Test first for each fix; each test fails with its fix reverted.
    enters that paragraph. Options: count a spelling job that ends with spelling off as the recheck;
    or end the write as not rechecked. Taken: not rechecked, as in Decision 1: Skald will not check
    that paragraph, so review closes rather than go on along a list it did not check. The pipeline
-   notes each chunk key whose spelling job found spelling off, until the next focus, pause or
-   settings change; a written paragraph away from the caret with such a key is not rechecked. The
-   caret's paragraph still waits for its model check. To reverse: count such a job's end as the
-   recheck, so review goes on.
+   notes each chunk key whose spelling job found spelling off, with whether a model checks its
+   language, until the next focus, pause or settings change; a written paragraph with such a key is
+   not rechecked when it is away from the caret or when no model checks its language either. The
+   caret's paragraph in a language a model checks waits for that check. To reverse: count such a
+   job's end as the recheck, so review goes on.
 5. **The empty-paragraph test (Task 4 review, 2026-12-10).** The Tests listed a write that empties
    the field's last paragraph. No write can: a spelling replacement is never empty and a model
    revision that leaves a chunk blank is discarded (`EditGuard`), and `accept` refuses an empty

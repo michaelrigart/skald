@@ -304,19 +304,24 @@ its Design section for the task you run; the invariant there goes in the commit 
 - [ ] **Step 6: Run** Core `CheckPipelineTests`, `ReviewModeTests`, `IssueTrackerTests`, and App
   `SkaldTests/ReviewSessionTests`; PASS.
 - [ ] **Step 7: Review fix round.** Test first, each test failing with its fix reverted. (a)
-  Decision 4: a private set of chunk keys whose spelling job took the spelling-off branch of `spell`
-  (both its Claude and its plain return), emptied whenever `epoch` changes; `writtenParagraph`
-  refuses a paragraph that is not the caret's when one of its chunk keys is in it. Test
+  Decision 4: a private dictionary from the chunk keys whose spelling job took the spelling-off
+  branch of `spell` (both its Claude and its plain return) to whether the model route for its
+  language is on (`route(language, .model, app:) != .off`, which that branch already asks), emptied
+  whenever `epoch` changes; `writtenParagraph` refuses a paragraph with such a key when it is not
+  the caret's, or when that key's model route is off. Test
   `aWrittenParagraphInALanguageSkaldDoesNotSpellIsNotRechecked`: a whole field, the caret's
   paragraph in English and another in Dutch with an issue; accept the Dutch issue, then turn the
   Dutch typing check off with `update` before the read after the write: `write == notRechecked`,
-  `checked == true`. (b) `CheckScheduler`: a `.forget` naming the running model job's key makes its
-  `.modelFinished` leave `modelChecked` as it is. Tests: in `CheckSchedulerTests`, forget during a
-  model job, finish it, then a snapshot of that text queues its model check again; in
+  `checked == true`; `aWrittenCaretParagraphNoCheckReachesIsNotRechecked`: the same in the caret's
+  paragraph with Dutch model checks off too: `notRechecked`; with Dutch model checks on: `rechecked`
+  once the model check ends. (b) `CheckScheduler`: a `.forget` naming the running model job's key
+  makes its `.modelFinished` leave `modelChecked` as it is. Tests: in `CheckSchedulerTests`, forget
+  during a model job, finish it, then a snapshot of that text queues its model check again; in
   `CheckPipelineTests`, `anUndoIsModelCheckedAgain` with model checks on and the old text's model
-  job held across the accept. (c) The nil-read rule: `aNilReadBeforeTheAcceptDecidesNothing` (a nil
-  read, then the accept: `rechecked`) and `aSuccessfulReadAfterANilOneDecides` (accept, nil read, a
-  successful read: `rechecked`).
+  job held across the accept. (c) Coverage for the nil-read rule as it stands, which no test pins
+  (they pass today and must fail when the rule is made sticky, `unreadableRevision != nil`):
+  `aNilReadBeforeTheAcceptDecidesNothing` (a nil read, then the accept: `rechecked`) and
+  `aSuccessfulReadAfterANilOneDecides` (accept, nil read, a successful read: `rechecked`).
 
 ### Task 5: Out-of-window issues after a length change (2)
 
