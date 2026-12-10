@@ -18,10 +18,13 @@ struct ScrollStep: Equatable {
 enum ScrollDriveCheck {
     static let maxDepth = 10
 
-    /// True when the drive's app is frontmost and the hit-tested element, or one of its `maxDepth` nearest
-    /// ancestors, is the drive's field.
-    static func onTarget<Element: Equatable>(frontmostPID: pid_t?, drivePID: pid_t, hitChain: [Element], field: Element) -> Bool {
-        frontmostPID == drivePID && hitChain.prefix(maxDepth + 1).contains(field)
+    /// True when the cursor is read and within one point of `point` on both axes, the drive's app is frontmost and
+    /// the hit-tested element, or one of its `maxDepth` nearest ancestors, is the drive's field.
+    static func onTarget<Element: Equatable>(
+        frontmostPID: pid_t?, drivePID: pid_t, hitChain: [Element], field: Element, cursor: CGPoint?, point: CGPoint
+    ) -> Bool {
+        guard let cursor, abs(cursor.x - point.x) <= 1, abs(cursor.y - point.y) <= 1 else { return false }
+        return frontmostPID == drivePID && hitChain.prefix(maxDepth + 1).contains(field)
     }
 
     /// One gesture's steps, each emitted only after `onTarget` says yes; false at the first no, with nothing
@@ -99,9 +102,7 @@ private struct ScrollTarget: Sendable {
     /// and the element there is the field or inside it; false when the cursor cannot be read. The walk up stops
     /// at the field. Called on `AXQueue` only.
     func isDriven(at point: CGPoint) -> Bool {
-        guard let cursor = CGEvent(source: nil)?.location, abs(cursor.x - point.x) <= 1, abs(cursor.y - point.y) <= 1 else {
-            return false
-        }
+        let cursor = CGEvent(source: nil)?.location
         var hit: AXUIElement?
         var chain: [HitElement] = []
         if AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &hit) == .success, let hit {
@@ -114,7 +115,8 @@ private struct ScrollTarget: Sendable {
             }
         }
         return ScrollDriveCheck.onTarget(
-            frontmostPID: AXElement.focusedApplicationPID(), drivePID: pid, hitChain: chain, field: HitElement(element: field)
+            frontmostPID: AXElement.focusedApplicationPID(), drivePID: pid, hitChain: chain, field: HitElement(element: field),
+            cursor: cursor, point: point
         )
     }
 }

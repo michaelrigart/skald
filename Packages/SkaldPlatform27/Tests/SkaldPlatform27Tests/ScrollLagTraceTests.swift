@@ -90,14 +90,22 @@ private let a = CGRect(x: 10, y: 100, width: 30, height: 14), b = a.offsetBy(dx:
 #if DEBUG
 @Test func theDriveStaysOnItsField() {
     let others = (1...11).map { "other \($0)" }
-    #expect(!ScrollDriveCheck.onTarget(frontmostPID: 2, drivePID: 1, hitChain: ["field"], field: "field"))
-    #expect(ScrollDriveCheck.onTarget(frontmostPID: 1, drivePID: 1, hitChain: ["field"], field: "field"))
-    #expect(ScrollDriveCheck.onTarget(frontmostPID: 1, drivePID: 1, hitChain: ["text", "field"], field: "field"))
-    #expect(ScrollDriveCheck.onTarget(frontmostPID: 1, drivePID: 1, hitChain: Array(others.dropLast()) + ["field"], field: "field"))
-    #expect(!ScrollDriveCheck.onTarget(frontmostPID: 1, drivePID: 1, hitChain: others + ["field"], field: "field"))
-    #expect(!ScrollDriveCheck.onTarget(frontmostPID: 1, drivePID: 1, hitChain: ["other window", "app"], field: "field"))
-    #expect(!ScrollDriveCheck.onTarget(frontmostPID: 1, drivePID: 1, hitChain: [], field: "field"))
-    #expect(!ScrollDriveCheck.onTarget(frontmostPID: nil, drivePID: 1, hitChain: ["field"], field: "field"))
+    let point = CGPoint(x: 100, y: 200)
+    #expect(!ScrollDriveCheck.onTarget(frontmostPID: 2, drivePID: 1, hitChain: ["field"], field: "field", cursor: point, point: point))
+    #expect(ScrollDriveCheck.onTarget(frontmostPID: 1, drivePID: 1, hitChain: ["field"], field: "field", cursor: point, point: point))
+    #expect(ScrollDriveCheck.onTarget(frontmostPID: 1, drivePID: 1, hitChain: ["text", "field"], field: "field", cursor: point, point: point))
+    #expect(ScrollDriveCheck.onTarget(frontmostPID: 1, drivePID: 1, hitChain: Array(others.dropLast()) + ["field"], field: "field", cursor: point, point: point))
+    #expect(!ScrollDriveCheck.onTarget(frontmostPID: 1, drivePID: 1, hitChain: others + ["field"], field: "field", cursor: point, point: point))
+    #expect(!ScrollDriveCheck.onTarget(frontmostPID: 1, drivePID: 1, hitChain: ["other window", "app"], field: "field", cursor: point, point: point))
+    #expect(!ScrollDriveCheck.onTarget(frontmostPID: 1, drivePID: 1, hitChain: [], field: "field", cursor: point, point: point))
+    #expect(!ScrollDriveCheck.onTarget(frontmostPID: nil, drivePID: 1, hitChain: ["field"], field: "field", cursor: point, point: point))
+    #expect(!ScrollDriveCheck.onTarget(frontmostPID: 1, drivePID: 1, hitChain: ["field"], field: "field", cursor: nil, point: point))
+    #expect(!ScrollDriveCheck.onTarget(frontmostPID: 1, drivePID: 1, hitChain: ["field"], field: "field", cursor: CGPoint(x: 102, y: 200), point: point))
+    #expect(!ScrollDriveCheck.onTarget(frontmostPID: 1, drivePID: 1, hitChain: ["field"], field: "field", cursor: CGPoint(x: 98, y: 200), point: point))
+    #expect(!ScrollDriveCheck.onTarget(frontmostPID: 1, drivePID: 1, hitChain: ["field"], field: "field", cursor: CGPoint(x: 100, y: 202), point: point))
+    #expect(!ScrollDriveCheck.onTarget(frontmostPID: 1, drivePID: 1, hitChain: ["field"], field: "field", cursor: CGPoint(x: 100, y: 198), point: point))
+    #expect(ScrollDriveCheck.onTarget(frontmostPID: 1, drivePID: 1, hitChain: ["field"], field: "field", cursor: CGPoint(x: 101, y: 199), point: point))
+    #expect(ScrollDriveCheck.onTarget(frontmostPID: 1, drivePID: 1, hitChain: ["field"], field: "field", cursor: CGPoint(x: 99, y: 201), point: point))
 }
 
 @Test(arguments: ScrollKind.allCases)
