@@ -223,9 +223,12 @@ its Design section for the task you run; the invariant there goes in the commit 
   snapshots are checked once A is, and `write == .none`; and a settings update (no focus change)
   while `replace` is held still records the write: `write == WriteRecheck(number: 1, rechecked:
   true)` once the paragraph is checked. `aNewerReadOfTheWrittenParagraphDecides`: hold spelling
-  of the written paragraph after the write's read; edit that paragraph again (`access.set`,
-  `pass()`), release both: the write ends rechecked once the newer text is checked, and
-  `checked == true`. `aFocusChangeDropsAPendingWrite`:
+  of the written paragraph after the write's read; edit that paragraph again (`access.set`, then
+  `pipeline.receive(.edited(field))`, `pass()`) and wait until the newer text reaches spelling;
+  release only the old job: `write == .none` and `checked == false`; release the newer one: the
+  write ends rechecked and `checked == true`. `aReadFromBeforeTheWriteNeitherEndsNorRejectsIt`:
+  accept, then, before the write's read, end a held spelling job of another paragraph (which
+  publishes): `write == .none` and `checked == false`. `aFocusChangeDropsAPendingWrite`:
   accept in A, then focus B before the read: the same outcome.
 - [ ] **Step 2: Write the failing review tests** in `ReviewModeTests`:
   `aWriteAndItsRecheckMergedIntoOneSnapshotStillAdvance`: show, accept, then one
@@ -246,17 +249,21 @@ its Design section for the task you run; the invariant there goes in the commit 
   after the write; nothing from a read is stored in it. A private `focusGeneration`, raised only by
   `receive(.focused)`, is captured before `replace`; on a `.replaced` outcome with it unchanged,
   record the write and call `receive(.edited(field))`, which dooms reads in flight and arms a read.
-  In `publish`, while a write is pending and `latest` is a read of its field taken after the write,
-  look in `latest.paragraphs` for the paragraph at the offset that the read holds whole (it ends
-  before the window does, or the window ends at the field's end) and the scheduler checks (the
-  snapshot holds the whole field, or it is the caret's paragraph, found as `Paragraphs.around` finds
-  it). None: remove every issue keyed to the written paragraph (any chunk) and end the write not
-  rechecked. Found: end it rechecked once `tracker.hasResults` holds for each of its chunk keys and
-  no spelling or model job holds one; otherwise it stays pending. Deciding from the newest read at
-  every publish means a later edit of the paragraph moves the recheck to the new text. The
-  foreground and background spelling wrappers call `publish()` after they clear their job, so the
-  last job's end is seen without another event. Ending a write raises `write.number` by one with its
-  outcome. `checked` is also false while a write is pending. `receive(.focused)` drops it.
+  `LatestRead` gains `revision: Int`, the `readRevision` its read was taken at: `read()` stores its
+  captured `revision` in a private property just before `send(.snapshot(snapshot))`, which reaches
+  `apply(.revalidate)` in the same actor turn, and `.revalidate` builds `LatestRead(snapshot,
+  revision:)` from it. In `publish`, while a write is pending and `latest` is a read of its field
+  with `revision` at least the pending write's, look in `latest.paragraphs` for the paragraph at the
+  offset that the read holds whole (it ends before the window does, or the window ends at the
+  field's end) and the scheduler checks (the snapshot holds the whole field, or it is the caret's
+  paragraph, found as `Paragraphs.around` finds it). None: remove every issue keyed to the written
+  paragraph (any chunk) and end the write not rechecked. Found: end it rechecked once
+  `tracker.hasResults` holds for each of its chunk keys and no spelling or model job holds one;
+  otherwise it stays pending. Deciding from the newest read at every publish means a later edit of
+  the paragraph moves the recheck to the new text. The foreground and background spelling wrappers
+  call `publish()` after they clear their job, so the last job's end is seen without another event.
+  Ending a write raises `write.number` by one with its outcome. `checked` is also false while a
+  write is pending. `receive(.focused)` drops it.
 - [ ] **Step 5: Implement the review side.** `ReviewMode` keeps the last `write` it saw and the
   number at accept; `suspended` and its comment go. In `.applying`, a checked snapshot with a
   higher number stores its outcome (the issues if rechecked, else a close), and a later
