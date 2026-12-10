@@ -133,13 +133,13 @@ Each fix restores one invariant, stated here and in its commit.
   state, decided again at every publish from the newest read of the field; the pipeline publishes
   only once all of an event's effects are applied, so no snapshot shows a read whose checks are not
   yet started. *Pending* while no read taken after the write exists, or while that read holds the
-  written paragraph and Skald has a check of it running or queued or owes the field a read that may
-  check it again (Decision 8); `checked` is false while it is pending. The read holds the written
-  paragraph when it has a paragraph that starts exactly at the
-  written offset with exactly the written text, holds it whole (a line break or the field's start
+  written paragraph and Skald still has work on it: a check of it running or queued, or a read owed
+  that may check it again (Decision 8); `checked` is false while it is pending. The read holds the
+  written paragraph when it has a paragraph that starts exactly at the written offset with exactly
+  the written text, holds it whole (a line break or the field's start
   before it, and a line break or the field's end after it, inside the window), and Skald checks it
   (the read holds the whole field, or it is the caret's paragraph; Decision 1). *Rechecked* when it
-  does, no check of it is running or queued, and it has a result for every chunk. *Not rechecked*
+  does, Skald has no work left on it, and it has a result for every chunk. *Not rechecked*
   when the focus left the field since the write, the field could not be read after it, or the read
   does not hold the written paragraph (the offset lies outside the window or at its end, the window
   cuts it, it is away from the caret in a field over the read limit, its text or position changed,
@@ -342,5 +342,6 @@ Test first for each fix; each test fails with its fix reverted.
    scheduler owes one from an edit, a focus, a resume, a reread or a recheck until the next read. A
    caret move owes none, since what is checked stays checked: holding the write for it would take the
    tick off the badge at every caret move. A reroute that drops nothing schedules no read, so waiting
-   for one would leave the write pending for good. A field that cannot be read still ends as not
-   rechecked. To reverse: decide from the checks running or queued alone, as in Decision 4.
+   for one would leave the write pending for good. A field that cannot be read ends as not rechecked,
+   whatever read is owed. A pause ends review itself and holds the rest: while it lasts nothing is
+   checked, and a resume owes the field a read. To reverse: decide from the checks running or queued alone, as in Decision 4.
