@@ -51,6 +51,9 @@ its Design section for the task you run; the invariant there goes in the commit 
 
 ### Task 1: Read no concealed clipboard item (7, 14)
 
+> Superseded in part by the pre-merge review: the panel's reader now reads only the items it
+> checked, at one change count, with new `SystemClipboardTests` rows (spec, Design 7/14).
+
 **Depends on:** none
 **Gate:** task review (privacy boundary)
 

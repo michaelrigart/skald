@@ -108,13 +108,15 @@ Each fix restores one invariant, stated here and in its commit.
   router before every request, where it asks with one app today. `panelHotkeyPressed` uses it for
   the picker, the default engine and the "kept on This Mac" notice, which names that app.
   Clipboard text has no captured app, so the frontmost app's policy applies, as today.
-- **Concealed clipboard (7/14).** *No payload of a concealed or transient item is read into
-  Skald.* `PasteboardSwap.init` takes the per-type data read as a parameter (the pasteboard's by
-  default), checks an item's types first, and reads nothing from an item that carries a
-  never-replayed type; `canRestoreFaithfully` is false for it and `stage` refuses. The probe's
-  paste path uses the same type, so it is covered too. The panel's clipboard text already checks
-  the types before it reads (`SystemClipboard.text`, tested in `SystemClipboardTests`); it takes
-  its list of never-replayed types from `PasteboardSwap`, so the list is defined once.
+- **Concealed clipboard (7/14).** *No payload of a concealed or transient item is read into Skald.*
+  `PasteboardSwap.init` takes the per-type data read as a parameter (the pasteboard's by default),
+  checks an item's types first, and reads nothing from an item that carries a never-replayed type;
+  `canRestoreFaithfully` is false for it and `stage` refuses. The probe's paste path uses the same
+  type, so it is covered too. The panel's clipboard text (`SystemClipboard.text`) checks every
+  item's types at one change count, reads strings only from the items it checked, and gives no text
+  if the change count moved during the read; `SystemClipboardTests` pin that a protected item's
+  string is never requested. It takes its list of never-replayed types from `PasteboardSwap`, so the
+  list is defined once.
 - **Scroll probe (21, Debug only).** *Synthetic input goes only to the field the drive started on.*
   Before the click and before every scroll event, a check on AXQueue reads the cursor and asks
   whether it is still within 1 pt of the point the probe posts at (a posted event goes to the window
@@ -231,9 +233,10 @@ Test first for each fix; each test fails with its fix reverted.
   first release cover it end to end.
 - Dropping out-of-window issues on a length change lowers the count in fields over 20,000 characters
   while typing; they return when the caret enters their paragraph, since a windowed read checks only
-  the caret's paragraph. In such a field, accepting a fix anywhere outside the caret's paragraph
-  closes review mode (Decision 1), as does a fix that leaves no paragraph where the written one
-  started.
+  the caret's paragraph; with Claude checking while typing, such a paragraph is sent to Claude
+  again, the same text as before. In such a field, accepting a fix anywhere outside the caret's
+  paragraph closes review mode (Decision 1), as does a fix that leaves no paragraph where the
+  written one started.
 - 21 cannot be shown end to end by a unit test: Check by hand, with a Debug build.
 
 ## Increments
