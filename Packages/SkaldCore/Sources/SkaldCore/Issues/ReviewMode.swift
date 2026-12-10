@@ -26,11 +26,14 @@ public struct ReviewMode: Sendable {
     public private(set) var phase: Phase = .closed
     /// The field offset the mode stands on: the shown issue's start.
     public private(set) var position = 0
-    /// Whether an unchecked snapshot, the pipeline's suspension on Skald's own write, has come since the accept
-    /// started. A checked snapshot before it still holds the old list.
-    private var suspended = false
-    /// The list of the latest checked snapshot that came after the suspension while the write was still applied.
-    private var recheck: [Issue]?
+    private struct Snapshot {
+        let issues: [Issue]
+        let checked: Bool
+        let write: WriteRecheck
+    }
+
+    /// The newest snapshot given since the accept started.
+    private var newest: Snapshot?
 
     public var holdsKeys: Bool { phase != .closed }
 
@@ -66,8 +69,7 @@ public struct ReviewMode: Sendable {
                 guard index != nil else { return [] }
                 guard writes else { return [.copy(id)] }
                 phase = .applying(id)
-                suspended = false
-                recheck = nil
+                newest = nil
                 return [.accept(id)]
             case .dismiss:
                 guard index != nil else { return [] }
@@ -80,23 +82,18 @@ public struct ReviewMode: Sendable {
     public mutating func finished(_ outcome: ReplaceOutcome) -> [Effect] {
         guard case .applying(let id) = phase else { return [] }
         guard outcome == .replaced else { return close() }
-        if let recheck { return showNearest(in: recheck) }
+        if let newest, let effects = decide(newest, accepted: id) { return effects }
         phase = .awaiting(id)
         return [.wait(id, Self.recheckWait)]
     }
 
     /// A snapshot for the focused field.
-    public mutating func issuesChanged(_ issues: [Issue], checked: Bool) -> [Effect] {
+    public mutating func issuesChanged(_ issues: [Issue], checked: Bool, write: WriteRecheck) -> [Effect] {
         switch phase {
         case .closed:
             return []
         case .applying:
-            if !checked {
-                suspended = true
-                recheck = nil
-            } else if suspended {
-                recheck = issues
-            }
+            newest = Snapshot(issues: issues, checked: checked, write: write)
             return []
         case .showing(let id):
             if let shown = issues.first(where: { $0.id == id }) {
@@ -104,9 +101,19 @@ public struct ReviewMode: Sendable {
                 return []
             }
             return showNearest(in: issues)
-        case .awaiting:
-            suspended = suspended || !checked
-            return checked && suspended ? showNearest(in: issues) : []
+        case .awaiting(let id):
+            return decide(Snapshot(issues: issues, checked: checked, write: write), accepted: id) ?? []
+        }
+    }
+
+    /// What a snapshot says about the write of the issue accepted: only one that names it decides. Not rechecked
+    /// closes; rechecked and checked goes on along its issues; anything else waits, which is nil.
+    private mutating func decide(_ snapshot: Snapshot, accepted id: UUID) -> [Effect]? {
+        guard snapshot.write.issue == id else { return nil }
+        switch snapshot.write.state {
+        case .notRechecked: return close()
+        case .rechecked: return snapshot.checked ? showNearest(in: snapshot.issues) : nil
+        case .pending: return nil
         }
     }
 

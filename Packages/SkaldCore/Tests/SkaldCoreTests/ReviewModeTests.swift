@@ -58,56 +58,104 @@ private func open(_ issues: [Issue]) -> ReviewMode {
     #expect(mode.key(.previous, issues: [a, twin, c], writes: true) == [.show(twin.id)])
 }
 
+private func w(_ id: UUID, _ state: WriteRecheck.State) -> WriteRecheck {
+    WriteRecheck(issue: id, state: state)
+}
+
 @Test func afterAConfirmedWriteTheModeWaitsForTheRecheckAndGoesOn() {
     var mode = open([a, b, c])
     #expect(mode.key(.accept, issues: [a, b, c], writes: true) == [.accept(a.id)])
     #expect(mode.phase == .applying(a.id))
     for key in [ReviewMode.Key.next, .previous, .accept, .dismiss] { #expect(mode.key(key, issues: [a, b, c], writes: true) == []) }
-    #expect(mode.issuesChanged([b, c], checked: true) == [])          // the pipeline dropped the accepted issue
+    #expect(mode.issuesChanged([b, c], checked: true, write: .none) == [])          // the pipeline dropped the accepted issue
     #expect(mode.finished(.replaced) == [.wait(a.id, .seconds(8))])
     #expect(mode.phase == .awaiting(a.id) && mode.holdsKeys)
     for key in [ReviewMode.Key.next, .previous, .accept, .dismiss] { #expect(mode.key(key, issues: [], writes: true) == []) }
-    #expect(mode.edited() == [])                                      // Skald's own write
-    #expect(mode.issuesChanged([b, c], checked: true) == [])          // published before the suspension: the old list
-    #expect(mode.issuesChanged([], checked: false) == [])             // suspended while the field is read again
-    #expect(mode.issuesChanged([b.moved(to: 21), c.moved(to: 32)], checked: true) == [.show(b.id)])
+    #expect(mode.edited() == [])                                                    // Skald's own write
+    #expect(mode.issuesChanged([b, c], checked: true, write: .none) == [])          // published before the write: the old list
+    #expect(mode.issuesChanged([], checked: false, write: w(a.id, .pending)) == []) // the field is read again
+    #expect(mode.issuesChanged([b.moved(to: 21), c.moved(to: 32)], checked: true, write: w(a.id, .rechecked)) == [.show(b.id)])
     #expect(mode.phase == .showing(b.id) && mode.position == 21)
-    #expect(mode.waitEnded(a.id) == [])                               // the wait is over already
+    #expect(mode.waitEnded(a.id) == [])                                             // the wait is over already
 }
 
 @Test func theSuspensionMayArriveBeforeTheOutcome() {
     var mode = open([a, b, c])
     _ = mode.key(.accept, issues: [a, b, c], writes: true)
-    #expect(mode.issuesChanged([], checked: false) == [])             // while applying
+    #expect(mode.issuesChanged([], checked: false, write: w(a.id, .pending)) == [])  // while applying
     #expect(mode.finished(.replaced) == [.wait(a.id, .seconds(8))])
-    #expect(mode.issuesChanged([b.moved(to: 21), c.moved(to: 32)], checked: true) == [.show(b.id)])
+    #expect(mode.issuesChanged([b.moved(to: 21), c.moved(to: 32)], checked: true, write: w(a.id, .rechecked)) == [.show(b.id)])
 }
 
 @Test func aRecheckThatFinishedBeforeTheWriteWasConfirmedIsUsedAtOnce() {
     var mode = open([a, b, c])
     _ = mode.key(.accept, issues: [a, b, c], writes: true)
-    #expect(mode.issuesChanged([], checked: false) == [])
-    #expect(mode.issuesChanged([b.moved(to: 21), c.moved(to: 32)], checked: true) == [])
+    #expect(mode.issuesChanged([], checked: false, write: w(a.id, .pending)) == [])
+    #expect(mode.issuesChanged([b.moved(to: 21), c.moved(to: 32)], checked: true, write: w(a.id, .rechecked)) == [])
     #expect(mode.finished(.replaced) == [.show(b.id)])
     #expect(mode.phase == .showing(b.id) && mode.position == 21)
     var empty = open([a])
     _ = empty.key(.accept, issues: [a], writes: true)
-    _ = empty.issuesChanged([], checked: false)
-    #expect(empty.issuesChanged([], checked: true) == [])
+    _ = empty.issuesChanged([], checked: false, write: w(a.id, .pending))
+    #expect(empty.issuesChanged([], checked: true, write: w(a.id, .rechecked)) == [])
     #expect(empty.finished(.replaced) == [.close])
     #expect(!empty.holdsKeys)
+}
+
+@Test func aWriteAndItsRecheckMergedIntoOneSnapshotStillAdvance() {
+    let next = [b.moved(to: 21), c.moved(to: 32)]
+    var mode = open([a, b, c])
+    _ = mode.key(.accept, issues: [a, b, c], writes: true)
+    #expect(mode.issuesChanged(next, checked: true, write: w(a.id, .rechecked)) == [])
+    #expect(mode.finished(.replaced) == [.show(b.id)])
+    #expect(mode.phase == .showing(b.id) && mode.position == 21)
+}
+
+@Test func aWriteNotRecheckedClosesTheMode() {
+    var applying = open([a, b, c])
+    _ = applying.key(.accept, issues: [a, b, c], writes: true)
+    #expect(applying.issuesChanged([b, c], checked: false, write: w(a.id, .notRechecked)) == [])
+    #expect(applying.finished(.replaced) == [.close])
+    #expect(!applying.holdsKeys)
+    for checked in [false, true] {
+        var awaiting = open([a, b, c])
+        _ = awaiting.key(.accept, issues: [a, b, c], writes: true)
+        #expect(awaiting.finished(.replaced) == [.wait(a.id, .seconds(8))])
+        #expect(awaiting.issuesChanged([b, c], checked: checked, write: w(a.id, .notRechecked)) == [.close])
+        #expect(!awaiting.holdsKeys)
+    }
+}
+
+@Test func aSnapshotNamingAnotherIssuesWriteIsNeverUsed() {
+    let next = [b.moved(to: 21), c.moved(to: 32)]
+    var mode = open([a, b, c])
+    _ = mode.key(.accept, issues: [a, b, c], writes: true)
+    #expect(mode.issuesChanged(next, checked: true, write: w(b.id, .rechecked)) == [])      // an earlier card's write
+    #expect(mode.finished(.replaced) == [.wait(a.id, .seconds(8))])
+    #expect(mode.issuesChanged(next, checked: true, write: w(b.id, .notRechecked)) == [])
+    #expect(mode.issuesChanged(next, checked: true, write: w(a.id, .rechecked)) == [.show(b.id)])
+}
+
+@Test func aRecheckedWriteWhoseNewestSnapshotIsUncheckedWaits() {
+    let next = [b.moved(to: 21), c.moved(to: 32)]
+    var mode = open([a, b, c])
+    _ = mode.key(.accept, issues: [a, b, c], writes: true)
+    #expect(mode.issuesChanged(next, checked: true, write: w(a.id, .rechecked)) == [])
+    #expect(mode.issuesChanged(next, checked: false, write: w(a.id, .rechecked)) == [])
+    #expect(mode.finished(.replaced) == [.wait(a.id, .seconds(8))])
+    #expect(mode.issuesChanged(next, checked: true, write: w(a.id, .rechecked)) == [.show(b.id)])
 }
 
 @Test func aCheckedListBeforeTheSuspensionOrForgottenByALaterOneIsNeverUsed() {
     var stale = open([a, b, c])
     _ = stale.key(.accept, issues: [a, b, c], writes: true)
-    #expect(stale.issuesChanged([b, c], checked: true) == [])
+    #expect(stale.issuesChanged([b, c], checked: true, write: .none) == [])
     #expect(stale.finished(.replaced) == [.wait(a.id, .seconds(8))])
     var again = open([a, b, c])
     _ = again.key(.accept, issues: [a, b, c], writes: true)
-    _ = again.issuesChanged([], checked: false)
-    _ = again.issuesChanged([b.moved(to: 21)], checked: true)
-    #expect(again.issuesChanged([], checked: false) == [])
+    _ = again.issuesChanged([], checked: false, write: w(a.id, .pending))
+    _ = again.issuesChanged([b.moved(to: 21)], checked: true, write: w(a.id, .rechecked))
+    #expect(again.issuesChanged([], checked: false, write: w(a.id, .pending)) == [])
     #expect(again.finished(.replaced) == [.wait(a.id, .seconds(8))])
 }
 
@@ -115,34 +163,34 @@ private func open(_ issues: [Issue]) -> ReviewMode {
     var mode = open([a, b, c])
     _ = mode.key(.accept, issues: [a, b, c], writes: true)
     _ = mode.finished(.replaced)
-    _ = mode.issuesChanged([], checked: false)
-    _ = mode.issuesChanged([b, c], checked: true)
+    _ = mode.issuesChanged([], checked: false, write: w(a.id, .pending))
+    _ = mode.issuesChanged([b, c], checked: true, write: w(a.id, .rechecked))
     #expect(mode.key(.accept, issues: [b, c], writes: true) == [.accept(b.id)])
     _ = mode.finished(.replaced)
-    #expect(mode.issuesChanged([c], checked: true) == [])             // the old list again
-    #expect(mode.issuesChanged([], checked: false) == [])
-    #expect(mode.issuesChanged([c], checked: true) == [.show(c.id)])
-    var early = open([a, b, c])                                       // the same, with a recheck that came while applying
+    #expect(mode.issuesChanged([c], checked: true, write: w(a.id, .rechecked)) == [])      // the old write again
+    #expect(mode.issuesChanged([], checked: false, write: w(b.id, .pending)) == [])
+    #expect(mode.issuesChanged([c], checked: true, write: w(b.id, .rechecked)) == [.show(c.id)])
+    var early = open([a, b, c])                                                            // the same, with a recheck that came while applying
     _ = early.key(.accept, issues: [a, b, c], writes: true)
-    _ = early.issuesChanged([], checked: false)
-    _ = early.issuesChanged([b, c], checked: true)
+    _ = early.issuesChanged([], checked: false, write: w(a.id, .pending))
+    _ = early.issuesChanged([b, c], checked: true, write: w(a.id, .rechecked))
     #expect(early.finished(.replaced) == [.show(b.id)])
     #expect(early.key(.accept, issues: [b, c], writes: true) == [.accept(b.id)])
-    #expect(early.finished(.replaced) == [.wait(b.id, .seconds(8))])  // not a show from the earlier recheck's list
+    #expect(early.finished(.replaced) == [.wait(b.id, .seconds(8))])                       // not a show from the earlier recheck's list
 }
 
 @Test func theRecheckFindingNothingEndsTheModeAndAnEarlierIssueIsShownWhenNoneFollows() {
     var last = open([a])
     _ = last.key(.accept, issues: [a], writes: true)
     _ = last.finished(.replaced)
-    _ = last.issuesChanged([], checked: false)
-    #expect(last.issuesChanged([], checked: true) == [.close])
+    _ = last.issuesChanged([], checked: false, write: w(a.id, .pending))
+    #expect(last.issuesChanged([], checked: true, write: w(a.id, .rechecked)) == [.close])
     var back = open([a, b])
     _ = back.key(.next, issues: [a, b], writes: true)
     _ = back.key(.accept, issues: [a, b], writes: true)
     _ = back.finished(.replaced)
-    _ = back.issuesChanged([], checked: false)
-    #expect(back.issuesChanged([a], checked: true) == [.show(a.id)])
+    _ = back.issuesChanged([], checked: false, write: w(b.id, .pending))
+    #expect(back.issuesChanged([a], checked: true, write: w(b.id, .rechecked)) == [.show(a.id)])
 }
 
 @Test func aRecheckThatNeverArrivesEndsTheModeAfterTheWait() {
@@ -171,7 +219,7 @@ func aWriteThatIsNotConfirmedEndsTheMode(_ outcome: ReplaceOutcome) {
     _ = awaiting.key(.accept, issues: [a], writes: true)
     _ = awaiting.finished(.replaced)
     #expect(awaiting.key(.leave, issues: [], writes: true) == [.close])
-    #expect(awaiting.issuesChanged([b], checked: true) == [])
+    #expect(awaiting.issuesChanged([b], checked: true, write: w(a.id, .rechecked)) == [])
 }
 
 @Test func withoutACleanWriteAcceptCopiesAndStays() {
@@ -189,14 +237,14 @@ func aWriteThatIsNotConfirmedEndsTheMode(_ outcome: ReplaceOutcome) {
 @Test func theShownIssueVanishingMovesToTheNearest() {
     var mode = open([a, b, c])
     _ = mode.key(.next, issues: [a, b, c], writes: true)             // on b, position 20
-    #expect(mode.issuesChanged([a, c], checked: true) == [.show(c.id)])
-    #expect(mode.issuesChanged([a], checked: true) == [.show(a.id)])
-    #expect(mode.issuesChanged([], checked: false) == [.close])
+    #expect(mode.issuesChanged([a, c], checked: true, write: .none) == [.show(c.id)])
+    #expect(mode.issuesChanged([a], checked: true, write: .none) == [.show(a.id)])
+    #expect(mode.issuesChanged([], checked: false, write: .none) == [.close])
 }
 
 @Test func theShownIssueMovingMovesThePositionWithIt() {
     var mode = open([a, b])
-    #expect(mode.issuesChanged([a.moved(to: 9), b], checked: true) == [])
+    #expect(mode.issuesChanged([a.moved(to: 9), b], checked: true, write: .none) == [])
     #expect(mode.position == 9)
 }
 
@@ -209,7 +257,7 @@ func aWriteThatIsNotConfirmedEndsTheMode(_ outcome: ReplaceOutcome) {
 @Test func everyWayOutClosesTheMode() {
     for leave: (inout ReviewMode) -> [ReviewMode.Effect] in [
         { $0.left() }, { $0.toggle(issues: [a]) }, { $0.key(.leave, issues: [a], writes: true) },
-        { $0.issuesChanged([], checked: true) }, { $0.edited() },
+        { $0.issuesChanged([], checked: true, write: .none) }, { $0.edited() },
     ] {
         var mode = open([a])
         #expect(leave(&mode) == [.close])

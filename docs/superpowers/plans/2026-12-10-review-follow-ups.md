@@ -1,5 +1,7 @@
 # Review follow-ups Implementation Plan
 
+**Status:** Implemented ([PR #6](https://github.com/michaelrigart/skald/pull/6) and [PR #7](https://github.com/michaelrigart/skald/pull/7)). Completed: do not run this plan again.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Fix the twelve findings of Codex's Skald v1 review that still hold on `main`, test first.
@@ -346,6 +348,21 @@ its Design section for the task you run; the invariant there goes in the commit 
   `unreadableRevision != nil`): `aNilReadBeforeTheAcceptDecidesNothing` (a nil read, then the
   accept: `pending` at once, before the read timer fires, then `rechecked`) and
   `aSuccessfulReadAfterANilOneDecides` (accept, nil read, a successful read: `rechecked`).
+- [ ] **Step 8: A recheck cut short (spec Decision 8).** Test first, in `CheckPipelineTests`, each
+  with a write in the caret's paragraph whose read after the write has happened.
+  `aRerouteWhileTheWrittenParagraphIsSpelledKeepsItPending`: model checks off, its spelling held;
+  `update` with the same settings, release, drain: `pending` and not checked, then `pass()`:
+  `rechecked` and checked. `aRerouteDuringTheWrittenParagraphsModelCheckKeepsItPending`: model
+  checks on, the model engine held; the same `update`: `pending`, then `pass()` and the model's
+  answer: `rechecked`. `aLateEditNoticeKeepsTheWritePending`: spelling held, `receive(.edited)` with
+  the text unchanged, release, drain: `pending`, then `pass()`: `rechecked`.
+  `aWriteStaysRecheckedWhenNoReadIsOwed`: a rechecked write, then `update` with the same settings
+  when that schedules no read, then `receive(.caretMoved)`: `rechecked` and checked each time
+  (passes before the fix; fails when the rule is "any newer read"). Code: `CheckScheduler` keeps whether it
+  `owesRead`: true from an edit of the current field, a focus on a field, a resume, a reread and a
+  recheck, false from `check(_:)`; `writeState` is `.pending` for a paragraph the read holds while
+  `scheduler.owesRead`, asked after its unreadable-field branch, so a read that answers nil ends as
+  `.notRechecked` whatever is owed.
 
 ### Task 5: Out-of-window issues after a length change (2)
 

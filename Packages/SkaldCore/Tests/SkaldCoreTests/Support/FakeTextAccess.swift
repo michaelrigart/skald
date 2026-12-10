@@ -19,6 +19,7 @@ actor FakeTextAccess: TextAccess {
     private(set) var replacements: [Replacement] = []
     private var outcome = ReplaceOutcome.replaced
     private var snapshotGate = CallGate(closed: false)
+    private var replaceGate = CallGate(closed: false)
 
     init() {
         (events, continuation) = AsyncStream.makeStream(of: FieldEvent.self)
@@ -32,12 +33,39 @@ actor FakeTextAccess: TextAccess {
         fields[field] = (text, caret)
     }
 
+    /// Makes the field unreadable: its snapshots answer nil until it is set again.
+    func removeField(_ field: FieldID) {
+        fields[field] = nil
+    }
+
     func moveCaret(to caret: Int, in field: FieldID) {
         fields[field]?.caret = caret
     }
 
     func answerReplacements(with outcome: ReplaceOutcome) {
         self.outcome = outcome
+    }
+
+    /// Holds every replacement from now on, after it is recorded; their indices count from 0 again.
+    func holdReplacements() {
+        replaceGate = CallGate(closed: true)
+    }
+
+    func releaseReplacement(_ index: Int) {
+        replaceGate.release(index)
+    }
+
+    func waitForReplacements(_ count: Int) async {
+        let id = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { replaceGate.wait(id, for: count, $0) }
+        } onCancel: {
+            Task { await self.stopWaitingForReplacements(id) }
+        }
+    }
+
+    private func stopWaitingForReplacements(_ id: UUID) {
+        replaceGate.stopWaiting(id)
     }
 
     /// Holds every snapshot read from now on; their indices count from 0 again.
@@ -94,8 +122,12 @@ actor FakeTextAccess: TextAccess {
         nil
     }
 
-    func replace(_ range: TextRange, expected: ExpectedText, with text: String, in field: FieldID) -> ReplaceOutcome {
+    func replace(_ range: TextRange, expected: ExpectedText, with text: String, in field: FieldID) async -> ReplaceOutcome {
         replacements.append(Replacement(range: range, expected: expected, text: text, field: field))
+        let index = replaceGate.arrive()
+        if replaceGate.mustWait(index) {
+            await withCheckedContinuation { replaceGate.hold(index, $0) }
+        }
         return outcome
     }
 }

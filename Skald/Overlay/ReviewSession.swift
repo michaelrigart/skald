@@ -72,15 +72,14 @@ final class ReviewSession {
         run(effects)
     }
 
-    /// The snapshots of the focused field that reach the controller, in their order: the mode waits for a recheck
-    /// that follows an unchecked one, and falls back to its wait when the pipeline dropped that one. Another field
-    /// leaves.
-    func snapshot(_ new: [Issue], checked: Bool, sameField: Bool) {
+    /// The snapshots of the focused field that reach the controller: after a write the mode decides from the one that
+    /// names the write's issue and falls back to its wait while none does. Another field leaves.
+    func snapshot(_ new: [Issue], checked: Bool, write: WriteRecheck, sameField: Bool) {
         guard sameField else { return left() }
         guard isOpen else { return }
         dismissed.formIntersection(new.map(\.id))
         issues = new.filter { !dismissed.contains($0.id) }
-        run(mode.issuesChanged(issues, checked: checked))
+        run(mode.issuesChanged(issues, checked: checked, write: write))
     }
 
     /// The field's text changed.

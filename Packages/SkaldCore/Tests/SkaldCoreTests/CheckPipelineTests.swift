@@ -1159,6 +1159,690 @@ struct CheckPipelineTests {
     }
 }
 
+// MARK: Review mode after a write
+
+private let sawThe = "I saw the logs again today."
+private let dutchDownload = "Ik heb de nieuwe versie gedownloaded"
+private let dutchGuesses = ["gedownloaded": ["gedownload"]]
+private let firstLine = "I saw teh logs again today."
+private let secondLine = "We found teh logs and teh file."
+private let twoLines = firstLine + "\n" + secondLine
+
+private final class PublishLog: @unchecked Sendable { // reason: the list is only touched under the lock
+    private let lock = NSLock()
+    private var seen: [IssueSnapshot] = []
+
+    var snapshots: [IssueSnapshot] { lock.withLock { seen } }
+
+    func record(_ snapshot: IssueSnapshot) {
+        lock.withLock { seen.append(snapshot) }
+    }
+}
+
+private func rewritten(_ text: String, by replacement: FakeTextAccess.Replacement) -> String {
+    (text as NSString).replacingCharacters(
+        in: NSRange(location: replacement.range.location, length: replacement.range.length), with: replacement.text
+    )
+}
+
+private func recheck(_ issue: Issue, _ state: WriteRecheck.State) -> WriteRecheck {
+    WriteRecheck(issue: issue.id, state: state)
+}
+
+/// A paragraph of exactly `units` UTF-16 units that opens with `head`.
+private func paragraph(of units: Int, opening head: String) -> String {
+    String((head + " " + String(repeating: "more plain words here and ", count: units / 26 + 1)).prefix(units))
+}
+
+extension CheckPipelineTests {
+    private func acceptFirstIssue(of paragraph: String, in text: String, _ rig: Rig) async throws -> (issue: Issue, after: String) {
+        let issue = try #require(await rig.visible().first { $0.parent.text == paragraph })
+        #expect(await rig.pipeline.accept(issue.id) == .replaced)
+        let replacement = try #require(await rig.access.replacements.last)
+        return (issue, rewritten(text, by: replacement))
+    }
+
+    private func rigWithSpelling() -> Rig {
+        Rig(makeSettings(model: false), guesses: tehGuesses)
+    }
+
+    @Test func aFixInALaterChunkIsRecheckedByItsExactText() async throws {
+        let text = sentence("alpha").replacingOccurrences(of: "teh", with: "the") + " " + sentence("beta")
+        #expect(chunkTexts(text).count == 2)
+        let rig = rigWithSpelling()
+        await rig.focus(text, caret: 3)
+        await rig.check()
+        let (issue, after) = try await acceptFirstIssue(of: text, in: text, rig)
+        #expect(issue.key.chunk == 1)
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .pending))
+        #expect(await rig.pipeline.lastPublished.checked == false)
+
+        await rig.access.set(after, caret: 3, in: fieldA)
+        await rig.check()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .rechecked))
+        #expect(await rig.pipeline.lastPublished.checked == true)
+    }
+
+    @Test func anUndoIsCheckedAgain() async throws {
+        let rig = rigWithSpelling()
+        await rig.focus(sawTeh, caret: 3)
+        await rig.check()
+        let issue = try #require(await rig.visible().first)
+        #expect(await rig.pipeline.accept(issue.id) == .replaced)
+        #expect(await rig.visible().isEmpty)
+
+        await rig.pipeline.receive(.edited(fieldA))
+        await rig.check()
+        #expect(await rig.spelling.calls(of: sawTeh).count == 2)
+        #expect(await rig.visible().map(\.word) == ["teh"])
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .notRechecked))
+    }
+
+    @Test func anUndoIsModelCheckedAgain() async throws {
+        let rig = Rig(makeSettings(), engine: .correcting(["teh": "the"], gated: true), guesses: tehGuesses)
+        await rig.focus(sawTeh, caret: 3)
+        rig.pass()
+        await rig.engine.waitForRequests(1)
+        let issue = try #require(await rig.visible().first { $0.source == .spelling })
+        #expect(await rig.pipeline.accept(issue.id) == .replaced)
+
+        await rig.engine.release(0)
+        await rig.pipeline.drain()
+        await rig.engine.open()
+        await rig.pipeline.receive(.edited(fieldA))
+        await rig.check()
+        #expect(await rig.engine.texts == [sawTeh, sawTeh])
+    }
+
+    @Test func anUndoAfterAReadInAnotherWindowIsCheckedAgain() async throws {
+        let text = firstLine + "\n" + thread(21_000)
+        let rig = rigWithSpelling()
+        await rig.focus(text, caret: 3)
+        await rig.check()
+        let issue = try #require(await rig.visible().first { $0.parent.text == firstLine })
+        #expect(await rig.pipeline.accept(issue.id) == .replaced)
+
+        await rig.access.moveCaret(to: text.utf16.count - 3, in: fieldA)
+        await rig.recheckAtCaret()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .notRechecked))
+        #expect(await rig.spelling.calls(of: firstLine).count == 1)
+
+        await rig.access.moveCaret(to: 3, in: fieldA)
+        await rig.pipeline.receive(.edited(fieldA))
+        await rig.check()
+        #expect(await rig.spelling.calls(of: firstLine).count == 2)
+        #expect(await rig.visible().filter { $0.parent.text == firstLine }.map(\.word) == ["teh"])
+    }
+
+    @Test func anUnreadableFieldAfterTheWriteIsNotRechecked() async throws {
+        let rig = rigWithSpelling()
+        await rig.focus(sawTeh, caret: 3)
+        await rig.check()
+        let issue = try #require(await rig.visible().first)
+        #expect(await rig.pipeline.accept(issue.id) == .replaced)
+
+        await rig.access.removeField(fieldA)
+        await rig.check()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .notRechecked))
+    }
+
+    @Test func anUnreadableAnswerToAReadMadeStaleLeavesTheWritePending() async throws {
+        let rig = rigWithSpelling()
+        await rig.focus(sawTeh, caret: 3)
+        await rig.check()
+        let issue = try #require(await rig.visible().first)
+        #expect(await rig.pipeline.accept(issue.id) == .replaced)
+
+        await rig.access.removeField(fieldA)
+        await rig.access.holdSnapshots()
+        rig.pass()
+        await rig.access.waitForSnapshots(1)
+        await rig.pipeline.receive(.edited(fieldA))
+        await rig.access.releaseSnapshot(0)
+        await rig.pipeline.drain()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .pending))
+    }
+
+    @Test func aNilReadBeforeTheAcceptDecidesNothing() async throws {
+        let rig = rigWithSpelling()
+        await rig.focus(sawTeh, caret: 3)
+        await rig.check()
+        let issue = try #require(await rig.visible().first)
+        await rig.access.removeField(fieldA)
+        await rig.pipeline.receive(.caretMoved(fieldA))
+        await rig.check()
+        #expect(await rig.pipeline.lastPublished.write == .none)
+
+        await rig.access.set(sawTeh, caret: 3, in: fieldA)
+        #expect(await rig.pipeline.accept(issue.id) == .replaced)
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .pending))
+        let replacement = try #require(await rig.access.replacements.last)
+        await rig.access.set(rewritten(sawTeh, by: replacement), caret: 3, in: fieldA)
+        await rig.check()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .rechecked))
+        #expect(await rig.pipeline.lastPublished.checked == true)
+    }
+
+    @Test func aSuccessfulReadAfterANilOneDecides() async throws {
+        let rig = rigWithSpelling()
+        await rig.focus(sawTeh, caret: 3)
+        await rig.check()
+        let (issue, after) = try await acceptFirstIssue(of: sawTeh, in: sawTeh, rig)
+        await rig.access.removeField(fieldA)
+        await rig.check()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .notRechecked))
+
+        await rig.access.set(after, caret: 3, in: fieldA)
+        await rig.pipeline.receive(.caretMoved(fieldA))
+        await rig.check()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .rechecked))
+        #expect(await rig.pipeline.lastPublished.checked == true)
+    }
+
+    @Test func aReadIsPublishedOnlyWithItsChecksStarted() async throws {
+        let discarding = FakeEngine { _, _ in .success("Completely different words appear in this answer instead.") }
+        let rig = Rig(makeSettings(), engine: discarding, guesses: tehGuesses)
+        let corrected = "I saw the logs and teh file today."
+        let before = "I saw teh logs and teh file today."
+        await rig.focus(corrected, caret: 3)
+        await rig.check()
+        let remaining = try #require(await rig.visible().first)
+        await rig.pipeline.ignore(remaining.id)
+        await rig.access.set(before, caret: 3, in: fieldA)
+        await rig.pipeline.receive(.edited(fieldA))
+        await rig.check()
+
+        let log = PublishLog()
+        await rig.pipeline.observePublishes { log.record($0) }
+        let (issue, after) = try await acceptFirstIssue(of: before, in: before, rig)
+        #expect(after == corrected)
+        await rig.access.set(after, caret: 3, in: fieldA)
+        await rig.check()
+        let named = log.snapshots.filter { $0.write.issue == issue.id }
+        #expect(!named.isEmpty)
+        #expect(!named.contains { $0.write.state == .notRechecked })
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .rechecked))
+    }
+
+    @Test func aWrittenParagraphInALanguageSkaldDoesNotSpellIsNotRechecked() async throws {
+        let settings = makeSettings(model: false)
+        let rig = Rig(settings, guesses: tehGuesses.merging(dutchGuesses) { first, _ in first })
+        let text = sawThe + "\n" + dutchDownload
+        await rig.focus(text, caret: 3)
+        await rig.check()
+        let (issue, after) = try await acceptFirstIssue(of: dutchDownload, in: text, rig)
+        var dutchOff = settings
+        dutchOff.typingChecks[.nl] = false
+        await rig.update(dutchOff)
+
+        await rig.access.set(after, caret: 3, in: fieldA)
+        await rig.check()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .notRechecked))
+        #expect(await rig.pipeline.lastPublished.checked == true)
+    }
+
+    @Test func aWrittenCaretParagraphNoCheckReachesIsNotRechecked() async throws {
+        let settings = makeSettings(model: false)
+        let rig = Rig(settings, guesses: dutchGuesses)
+        await rig.focus(dutchDownload, caret: 3)
+        await rig.check()
+        let (issue, after) = try await acceptFirstIssue(of: dutchDownload, in: dutchDownload, rig)
+        var dutchOff = settings
+        dutchOff.typingChecks[.nl] = false
+        await rig.update(dutchOff)
+
+        await rig.access.set(after, caret: 3, in: fieldA)
+        await rig.check()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .notRechecked))
+    }
+
+    @Test func aWrittenCaretParagraphWaitsForItsModelCheck() async throws {
+        let rig = Rig(makeSettings(), engine: .correcting(["teh": "the"], gated: true), guesses: tehGuesses)
+        await rig.focus(sawTeh, caret: 3)
+        rig.pass()
+        await rig.engine.waitForRequests(1)
+        let issue = try #require(await rig.visible().first { $0.source == .spelling })
+        #expect(await rig.pipeline.accept(issue.id) == .replaced)
+        await rig.engine.release(0)
+        await rig.pipeline.drain()
+
+        await rig.access.set(sawThe, caret: 3, in: fieldA)
+        rig.pass()
+        await rig.engine.waitForRequests(2)
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .pending))
+        #expect(await rig.pipeline.lastPublished.checked == false)
+
+        await rig.engine.release(1)
+        await rig.pipeline.drain()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .rechecked))
+        #expect(await rig.pipeline.lastPublished.checked == true)
+    }
+
+    @Test func aWrittenParagraphQueuedBehindAnotherWaits() async throws {
+        let middle = "A middle line that stays the same."
+        let below = "Nothing else needs a fix here."
+        let edited = "Nothing else needs a fix there."
+        let text = [firstLine, middle, "Everything here is spelled right.", below].joined(separator: "\n")
+        let rig = rigWithSpelling()
+        await rig.focus(text, caret: firstLine.utf16.count + middle.utf16.count + 5)
+        await rig.check()
+        let (issue, after) = try await acceptFirstIssue(of: firstLine, in: text, rig)
+
+        await rig.spelling.hold(edited)
+        await rig.access.set(after.replacingOccurrences(of: below, with: edited), caret: firstLine.utf16.count + middle.utf16.count + 5, in: fieldA)
+        rig.pass()
+        await rig.spelling.waitForCalls(of: edited, 1)
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .pending))
+        #expect(await rig.pipeline.lastPublished.checked == false)
+
+        await rig.spelling.release(edited)
+        await rig.pipeline.drain()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .rechecked))
+        #expect(await rig.pipeline.lastPublished.checked == true)
+    }
+
+    @Test func aWriteAwayFromTheCaretIsCheckedOnlyOnceItsParagraphIs() async throws {
+        let rig = rigWithSpelling()
+        await rig.focus(twoLines, caret: 3)
+        await rig.check()
+        let (issue, after) = try await acceptFirstIssue(of: secondLine, in: twoLines, rig)
+        let written = try #require(after.components(separatedBy: "\n").last)
+        await rig.access.set(after, caret: 3, in: fieldA)
+        await rig.spelling.hold(written)
+        rig.pass()
+        await rig.spelling.waitForCalls(of: written, 1)
+        #expect(await rig.pipeline.lastPublished.checked == false)
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .pending))
+
+        await rig.spelling.release(written)
+        await rig.pipeline.drain()
+        #expect(await rig.pipeline.lastPublished.checked == true)
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .rechecked))
+        #expect(await rig.pipeline.lastPublished.issues.filter { $0.parent.text == written }.map(\.word) == ["teh"])
+    }
+
+    @Test func aWriteInTheCaretsParagraphCompletesWithNoLaterEvent() async throws {
+        let rig = rigWithSpelling()
+        await rig.focus(sawTeh, caret: 3)
+        await rig.check()
+        let (issue, after) = try await acceptFirstIssue(of: sawTeh, in: sawTeh, rig)
+        await rig.access.set(after, caret: 3, in: fieldA)
+        rig.pass()
+        await rig.pipeline.drain()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .rechecked))
+        #expect(await rig.pipeline.lastPublished.checked == true)
+    }
+
+    /// The model has already judged the written text, so the spelling job is the last thing to end.
+    @Test func aWriteWhoseParagraphNeedsNoModelCheckCompletesWithNoLaterEvent() async throws {
+        let discarding = FakeEngine { _, _ in .success("Completely different words appear in this answer instead.") }
+        let rig = Rig(makeSettings(), engine: discarding, guesses: tehGuesses)
+        let fixed = "I saw the logs again today."
+        await rig.focus(fixed, caret: 3)
+        await rig.check()
+        await rig.access.set(sawTeh, caret: 3, in: fieldA)
+        await rig.pipeline.receive(.edited(fieldA))
+        await rig.check()
+        let (issue, after) = try await acceptFirstIssue(of: sawTeh, in: sawTeh, rig)
+        #expect(after == fixed)
+        let requests = await rig.engine.requests.count
+
+        await rig.access.set(after, caret: 3, in: fieldA)
+        rig.pass()
+        await rig.pipeline.drain()
+        #expect(await rig.engine.requests.count == requests)
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .rechecked))
+        #expect(await rig.pipeline.lastPublished.checked == true)
+    }
+
+    // MARK: A recheck cut short
+
+    private static let rerouted = makeSettings(model: false)
+    private static let frenchOff: Settings = {
+        var settings = makeSettings(model: false)
+        settings.typingChecks[.fr] = false
+        return settings
+    }()
+
+    @Test(arguments: [rerouted, frenchOff])
+    func aRerouteWhileTheWrittenParagraphIsSpelledKeepsItPending(_ settings: Settings) async throws {
+        let rig = rigWithSpelling()
+        let issue = try await holdTheRecheckOfAWrite(rig)
+        await rig.update(settings)
+        await rig.spelling.release(sawThe)
+        await rig.pipeline.drain()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .pending))
+        #expect(await rig.pipeline.lastPublished.checked == false)
+
+        await rig.check()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .rechecked))
+        #expect(await rig.pipeline.lastPublished.checked == true)
+    }
+
+    @Test func aRerouteWhileAWrittenParagraphAwayFromTheCaretIsSpelledKeepsItPending() async throws {
+        let rig = rigWithSpelling()
+        await rig.focus(twoLines, caret: 3)
+        await rig.check()
+        let (issue, after) = try await acceptFirstIssue(of: secondLine, in: twoLines, rig)
+        let written = try #require(after.components(separatedBy: "\n").last)
+        await rig.access.set(after, caret: 3, in: fieldA)
+        await rig.spelling.hold(written)
+        rig.pass()
+        await rig.spelling.waitForCalls(of: written, 1)
+
+        await rig.update(Self.rerouted)
+        await rig.spelling.release(written)
+        await rig.pipeline.drain()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .pending))
+        #expect(await rig.pipeline.lastPublished.checked == false)
+
+        await rig.check()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .rechecked))
+        #expect(await rig.pipeline.lastPublished.checked == true)
+    }
+
+    @Test func aRerouteDuringTheWrittenParagraphsModelCheckKeepsItPending() async throws {
+        let settings = makeSettings()
+        let rig = Rig(settings, engine: .correcting(["teh": "the"], gated: true), guesses: tehGuesses)
+        await rig.focus(sawTeh, caret: 3)
+        rig.pass()
+        await rig.engine.waitForRequests(1)
+        let issue = try #require(await rig.visible().first { $0.source == .spelling })
+        #expect(await rig.pipeline.accept(issue.id) == .replaced)
+        await rig.engine.release(0)
+        await rig.pipeline.drain()
+        await rig.access.set(sawThe, caret: 3, in: fieldA)
+        rig.pass()
+        await rig.engine.waitForRequests(2)
+
+        await rig.update(settings)
+        await rig.engine.release(1)
+        await rig.pipeline.drain()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .pending))
+        #expect(await rig.pipeline.lastPublished.checked == false)
+
+        rig.pass()
+        await rig.engine.waitForRequests(3)
+        await rig.engine.release(2)
+        await rig.pipeline.drain()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .rechecked))
+        #expect(await rig.pipeline.lastPublished.checked == true)
+    }
+
+    @Test func aLateEditNoticeKeepsTheWritePending() async throws {
+        let rig = rigWithSpelling()
+        let issue = try await holdTheRecheckOfAWrite(rig)
+        await rig.pipeline.receive(.edited(fieldA))
+        await rig.spelling.release(sawThe)
+        await rig.pipeline.drain()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .pending))
+        #expect(await rig.pipeline.lastPublished.checked == false)
+
+        await rig.check()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .rechecked))
+        #expect(await rig.pipeline.lastPublished.checked == true)
+    }
+
+    @Test func aWriteStaysRecheckedWhenNoReadIsOwed() async throws {
+        let settings = makeSettings(model: false)
+        let rig = Rig(settings, guesses: tehGuesses)
+        await rig.focus(sawTeh, caret: 3)
+        await rig.check()
+        let (issue, after) = try await acceptFirstIssue(of: sawTeh, in: sawTeh, rig)
+        await rig.access.set(after, caret: 3, in: fieldA)
+        await rig.check()
+
+        await rig.update(settings)
+        await rig.pipeline.drain()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .rechecked))
+        #expect(await rig.pipeline.lastPublished.checked == true)
+
+        await rig.pipeline.receive(.caretMoved(fieldA))
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .rechecked))
+        #expect(await rig.pipeline.lastPublished.checked == true)
+    }
+
+    /// Accepts `sawTeh`'s issue and holds the spelling of the corrected paragraph that the read after the write starts.
+    private func holdTheRecheckOfAWrite(_ rig: Rig) async throws -> Issue {
+        await rig.focus(sawTeh, caret: 3)
+        await rig.check()
+        let (issue, after) = try await acceptFirstIssue(of: sawTeh, in: sawTeh, rig)
+        #expect(after == sawThe)
+        await rig.access.set(after, caret: 3, in: fieldA)
+        await rig.spelling.hold(after)
+        rig.pass()
+        await rig.spelling.waitForCalls(of: after, 1)
+        return issue
+    }
+
+    // MARK: A write no read can show
+
+    @Test func aWriteFarAfterTheCaretsWindowIsNotRechecked() async throws {
+        let text = firstLine + "\n" + thread(21_000) + secondLine
+        let rig = rigWithSpelling()
+        await rig.focus(text, caret: text.utf16.count - 3)
+        await rig.check()
+        await rig.access.moveCaret(to: 3, in: fieldA)
+        await rig.recheckAtCaret()
+        let (issue, after) = try await acceptFirstIssue(of: secondLine, in: text, rig)
+
+        await rig.access.set(after, caret: 3, in: fieldA)
+        await rig.check()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .notRechecked))
+    }
+
+    @Test func aWriteInsideTheWindowAwayFromTheCaretIsNotRechecked() async throws {
+        let text = twoLines + "\n" + thread(21_000)
+        let rig = rigWithSpelling()
+        await rig.focus(text, caret: firstLine.utf16.count + 4)
+        await rig.check()
+        await rig.access.moveCaret(to: 3, in: fieldA)
+        await rig.recheckAtCaret()
+        let (issue, after) = try await acceptFirstIssue(of: secondLine, in: text, rig)
+
+        await rig.access.set(after, caret: 3, in: fieldA)
+        await rig.check()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .notRechecked))
+    }
+
+    @Test func aCaretParagraphTheWindowCutsAtItsEndIsNotRechecked() async throws {
+        let long = paragraph(of: 10_000, opening: secondLine)
+        let text = long + "\n" + thread(12_000)
+        let rig = rigWithSpelling()
+        await rig.focus(text, caret: 3)
+        await rig.check()
+        let (issue, after) = try await acceptFirstIssue(of: long, in: text, rig)
+
+        await rig.access.set(after, caret: 3, in: fieldA)
+        await rig.check()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .notRechecked))
+    }
+
+    @Test func aCaretParagraphTheWindowCutsAtItsStartIsNotRechecked() async throws {
+        let long = paragraph(of: 10_000, opening: secondLine)
+        let text = thread(12_000) + long
+        let caret = text.utf16.count - 3
+        let rig = rigWithSpelling()
+        await rig.focus(text, caret: caret)
+        await rig.check()
+        let (issue, after) = try await acceptFirstIssue(of: long, in: text, rig)
+
+        await rig.access.set(after, caret: caret, in: fieldA)
+        await rig.check()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .notRechecked))
+    }
+
+    @Test func aWindowEndingAtTheWrittenOffsetIsNotRechecked() async throws {
+        let before = thread(21_000)
+        let text = before + secondLine
+        let offset = before.utf16.count
+        let rig = rigWithSpelling()
+        await rig.focus(text, caret: offset + 3)
+        await rig.check()
+        let (issue, after) = try await acceptFirstIssue(of: secondLine, in: text, rig)
+
+        await rig.access.set(after, caret: offset - 5_000, in: fieldA)
+        await rig.check()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .notRechecked))
+    }
+
+    @Test func aWrittenParagraphThatNoLongerStartsAtItsOffsetIsNotRechecked() async throws {
+        let rig = rigWithSpelling()
+        await rig.focus(twoLines, caret: 3)
+        await rig.check()
+        let (issue, after) = try await acceptFirstIssue(of: secondLine, in: twoLines, rig)
+
+        await rig.access.set("Hi, " + after, caret: 7, in: fieldA)
+        await rig.check()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .notRechecked))
+    }
+
+    @Test func aLineInsertedBeforeTheWrittenParagraphIsNotTakenForIt() async throws {
+        let rig = rigWithSpelling()
+        await rig.focus(twoLines, caret: 3)
+        await rig.check()
+        let (issue, after) = try await acceptFirstIssue(of: secondLine, in: twoLines, rig)
+        let written = try #require(after.components(separatedBy: "\n").last)
+        let inserted = "A line that was added here."
+
+        await rig.access.set(firstLine + "\n" + inserted + "\n" + written, caret: 3, in: fieldA)
+        await rig.spelling.hold(written)
+        rig.pass()
+        await rig.spelling.waitForCalls(of: written, 1)
+        #expect(await rig.spelling.calls(of: inserted).count == 1)
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .notRechecked))
+
+        await rig.spelling.release(written)
+        await rig.pipeline.drain()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .notRechecked))
+    }
+
+    @Test func anEditOfTheWrittenParagraphAfterTheWriteIsNotRechecked() async throws {
+        let rig = rigWithSpelling()
+        await rig.focus(twoLines, caret: 3)
+        await rig.check()
+        let (issue, after) = try await acceptFirstIssue(of: secondLine, in: twoLines, rig)
+
+        await rig.access.set(after + " now", caret: 3, in: fieldA)
+        await rig.check()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .notRechecked))
+    }
+
+    @Test func aLaterReadThatDropsTheParagraphMakesItNotRechecked() async throws {
+        let text = thread(21_000) + secondLine
+        let end = text.utf16.count - 3
+        let rig = rigWithSpelling()
+        await rig.focus(text, caret: end)
+        await rig.check()
+        let (issue, after) = try await acceptFirstIssue(of: secondLine, in: text, rig)
+
+        await rig.access.set(after, caret: end, in: fieldA)
+        await rig.check()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .rechecked))
+
+        await rig.access.set(after, caret: 3, in: fieldA)
+        await rig.recheckAtCaret()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .notRechecked))
+    }
+
+    @Test func aReadFromBeforeTheWriteDecidesNothing() async throws {
+        let rig = rigWithSpelling()
+        await rig.spelling.hold(secondLine)
+        await rig.focus(twoLines, caret: 3)
+        rig.pass()
+        await rig.spelling.waitForCalls(of: secondLine, 1)
+        await rig.pipeline.drain(ignoringBackground: true)
+        let issue = try #require(await rig.visible().first { $0.parent.text == firstLine })
+        #expect(await rig.pipeline.accept(issue.id) == .replaced)
+
+        await rig.spelling.release(secondLine)
+        await rig.pipeline.drain()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .pending))
+        #expect(await rig.pipeline.lastPublished.checked == false)
+    }
+
+    // MARK: A write that returns after the focus moved
+
+    @Test func aWriteThatReturnsAfterTheFocusLeftRecordsNothing() async throws {
+        let rig = rigWithSpelling()
+        await rig.access.set("Everything here is spelled right.", caret: 0, in: fieldB)
+        await rig.focus(sawTeh, caret: 3)
+        await rig.check()
+        let issue = try #require(await rig.visible().first)
+        let pipeline = rig.pipeline
+        await rig.access.holdReplacements()
+        let accepting = Task { await pipeline.accept(issue.id) }
+        await rig.access.waitForReplacements(1)
+
+        await rig.pipeline.receive(.focused(fieldB))
+        await rig.access.releaseReplacement(0)
+        #expect(await accepting.value == .replaced)
+        await rig.check()
+        #expect(await rig.pipeline.lastPublished.field == fieldB)
+        #expect(await rig.pipeline.lastPublished.checked == true)
+        #expect(await rig.pipeline.lastPublished.write == .none)
+    }
+
+    @Test func aWriteThatReturnsAfterTheFocusCameBackRecordsNothing() async throws {
+        let rig = rigWithSpelling()
+        await rig.access.set("Everything here is spelled right.", caret: 0, in: fieldB)
+        await rig.focus(sawTeh, caret: 3)
+        await rig.check()
+        let issue = try #require(await rig.visible().first)
+        let pipeline = rig.pipeline
+        await rig.access.holdReplacements()
+        let accepting = Task { await pipeline.accept(issue.id) }
+        await rig.access.waitForReplacements(1)
+
+        await rig.pipeline.receive(.focused(fieldB))
+        await rig.pipeline.receive(.focused(fieldA))
+        await rig.access.releaseReplacement(0)
+        #expect(await accepting.value == .replaced)
+        await rig.check()
+        #expect(await rig.pipeline.lastPublished.field == fieldA)
+        #expect(await rig.pipeline.lastPublished.checked == true)
+        #expect(await rig.pipeline.lastPublished.write == .none)
+    }
+
+    @Test func aSettingsUpdateWhileTheWriteIsHeldStillRecordsIt() async throws {
+        let settings = makeSettings(model: false)
+        let rig = Rig(settings, guesses: tehGuesses)
+        await rig.focus(sawTeh, caret: 3)
+        await rig.check()
+        let issue = try #require(await rig.visible().first)
+        let pipeline = rig.pipeline
+        await rig.access.holdReplacements()
+        let accepting = Task { await pipeline.accept(issue.id) }
+        await rig.access.waitForReplacements(1)
+
+        var updated = settings
+        updated.addNeverTouch("Talos")
+        await rig.update(updated)
+        await rig.access.releaseReplacement(0)
+        #expect(await accepting.value == .replaced)
+        let replacement = try #require(await rig.access.replacements.last)
+        await rig.access.set(rewritten(sawTeh, by: replacement), caret: 3, in: fieldA)
+        await rig.check()
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .rechecked))
+        #expect(await rig.pipeline.lastPublished.checked == true)
+    }
+
+    @Test func aFocusRoundTripAfterTheWriteIsNotRechecked() async throws {
+        let rig = rigWithSpelling()
+        await rig.access.set("Everything here is spelled right.", caret: 0, in: fieldB)
+        await rig.focus(sawTeh, caret: 3)
+        await rig.check()
+        let (issue, after) = try await acceptFirstIssue(of: sawTeh, in: sawTeh, rig)
+        await rig.access.set(after, caret: 3, in: fieldA)
+
+        await rig.pipeline.receive(.focused(fieldB))
+        await rig.pipeline.receive(.focused(fieldA))
+        await rig.check()
+        #expect(await rig.pipeline.lastPublished.checked == true)
+        #expect(await rig.pipeline.lastPublished.write == recheck(issue, .notRechecked))
+    }
+}
+
 private let sawTeh = "I saw teh logs again today."
 private let tehGuesses = ["teh": ["the", "ten", "tea", "tech"]]
 private let unchanged = FakeEngine { request, _ in .success(request.text) }

@@ -1,7 +1,7 @@
 # Fixing what holds of Codex's review of Skald v1 — design
 
 **Date:** 2026-12-10
-**Status:** In progress
+**Status:** Implemented ([PR #6](https://github.com/michaelrigart/skald/pull/6) and [PR #7](https://github.com/michaelrigart/skald/pull/7))
 **Sign-off:** Michael, 2026-12-10: "go" (the spec at f0f555b, after his "I follow your recommendations" in the interview)
 **Branch:** `fix/merged-range-review-followups`, from `main` at 1b86d62 (the merge of PR #1)
 **Size:** about 180 lines of non-test code (added plus deleted): the review-mode recheck count
@@ -133,12 +133,13 @@ Each fix restores one invariant, stated here and in its commit.
   state, decided again at every publish from the newest read of the field; the pipeline publishes
   only once all of an event's effects are applied, so no snapshot shows a read whose checks are not
   yet started. *Pending* while no read taken after the write exists, or while that read holds the
-  written paragraph and Skald has a check of it running or queued; `checked` is false while it is
-  pending. The read holds the written paragraph when it has a paragraph that starts exactly at the
-  written offset with exactly the written text, holds it whole (a line break or the field's start
+  written paragraph and Skald still has work on it: a check of it running or queued, or a read owed
+  that may check it again (Decision 8); `checked` is false while it is pending. The read holds the
+  written paragraph when it has a paragraph that starts exactly at the written offset with exactly
+  the written text, holds it whole (a line break or the field's start
   before it, and a line break or the field's end after it, inside the window), and Skald checks it
   (the read holds the whole field, or it is the caret's paragraph; Decision 1). *Rechecked* when it
-  does, no check of it is running or queued, and it has a result for every chunk. *Not rechecked*
+  does, Skald has no work left on it, and it has a result for every chunk. *Not rechecked*
   when the focus left the field since the write, the field could not be read after it, or the read
   does not hold the written paragraph (the offset lies outside the window or at its end, the window
   cuts it, it is away from the caret in a field over the read limit, its text or position changed,
@@ -209,7 +210,10 @@ Test first for each fix; each test fails with its fix reverted.
   inserted before it, an edit of it, a focus round trip, and a written paragraph Skald finishes with
   no result for every chunk: away from the caret in a language it does not spell, or the caret's
   with neither spelling nor a model on for its language (Decision 4); with model checks on, the
-  caret's written paragraph stays pending until its model check ends. A field that could not be read
+  caret's written paragraph stays pending until its model check ends. A reroute while the written
+  paragraph is spelled or model-checked, or an edit event while it is spelled: pending until the
+  next read, then rechecked; a reroute that schedules no read, or a caret move, leaves a rechecked
+  write rechecked (Decision 8). A field that could not be read
   before the accept, or whose nil read a successful one follows, still reaches rechecked. An undo,
   at once or after a read in another window, is spelled again; with model checks on, also when the
   model check of the old text ends after the accept. `ReviewModeTests`: a write and its recheck
@@ -328,3 +332,16 @@ Test first for each fix; each test fails with its fix reverted.
    chosen; or name the Studio too. Taken: name it, "on your Mac unless you turn on Claude or set up
    a Mac Studio", since the line is a privacy claim and must hold for every setting; it still names
    the Claude opt-in. To reverse: drop the Studio clause.
+8. **A recheck cut short by a reroute or a late edit notice (final review, 2026-12-10).** An app
+   activation, a thermal change or a settings change drops the checks in flight, and a late edit
+   notice from the app suspends the results; both schedule a new read 0.7 s later. Until that read,
+   Decision 4's rule saw no check of the written paragraph left and no result, so review closed;
+   or, with only its model check dropped, it saw the spelling result and went on without the model's.
+   Options: leave it; hold the write pending while any read newer than the one decided from is due;
+   or only while the scheduler owes the field a read that may check it again. Taken: the last. The
+   scheduler owes one from an edit, a focus, a resume, a reread or a recheck until the next read. A
+   caret move owes none, since what is checked stays checked: holding the write for it would take the
+   tick off the badge at every caret move. A reroute that schedules no read owes none, or the
+   write would stay pending for good. A field that cannot be read ends as not rechecked, whatever
+   read is owed. A pause ends review itself and holds the rest: while it lasts nothing is checked,
+   and a resume owes the field a read. To reverse: decide from the checks running or queued alone, as in Decision 4.
