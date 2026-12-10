@@ -219,11 +219,19 @@ Test first for each fix; each test fails with its fix reverted.
 - The pending write keeps the tick off longer after an accept: the badge keeps its count while
   the field is rechecked (upgrade spec), so nothing new shows; review's hand checks before the
   first release cover it end to end.
-- Dropping out-of-window issues on a length change lowers the count in fields over 20,000
-  characters while typing; they return when the caret brings their paragraph into the window.
-  In such a field, accepting a fix more than 5,000 characters from the caret closes review mode,
-  as does a fix that leaves no paragraph where the written one started.
+- Dropping out-of-window issues on a length change lowers the count in fields over 20,000 characters
+  while typing; they return when the caret brings their paragraph into the window. In such a field,
+  accepting a fix anywhere outside the caret's paragraph closes review mode (Decision 1), as does a
+  fix that leaves no paragraph where the written one started.
 - 21 cannot be shown end to end by a unit test: Check by hand, with a Debug build.
+
+## Increments
+
+- **1. Review follow-ups** (`fix/merged-range-review-followups`): every fix but 22/23, with this
+  spec and the plan; about 400 lines. The default branch works with it alone: review mode after a
+  write behaves as today, with its 8 s fallback.
+- **2. Review mode after a write** (`fix/review-mode-recheck`, stacked on 1): 22/23, the plan's Task
+  4 with its Step 7; about 250 lines. It sets this spec's status to Implemented.
 
 ## Rejected alternatives
 
@@ -290,13 +298,12 @@ Test first for each fix; each test fails with its fix reverted.
    write; the case it stood for, a write that leaves no paragraph at its offset, has its test.
    Options: build it with a blank fake guess; or drop it. Taken: drop it, since it would test a
    write Skald never makes. To reverse: add the test with a blank fake guess.
-6. **Size (before the final review, 2026-12-10).** The branch holds 647 lines of non-test code
+6. **Size and increments (before the final review, 2026-12-10).** The branch held 647 lines of
+   non-test code by `change-facts` (added plus deleted, outside the test and design-record folders),
    against the estimate of about 180, past the half-again mark that calls for a split. Most of it
-   lies in two places: the scroll probe's check before every event (about 145, estimated 25: the
-   gestures became steps so the check runs before each one, and the hit test walks up from the hit
-   element to the field), and 22/23 (about 230, estimated 55: the write's state in every snapshot,
-   Decisions 2 to 4). Options: split 22/23 into a second, stacked increment; or keep one. Taken:
-   keep one, since 647 lines is within the few hundred an increment aims for and far below the 2,000
-   ceiling, each fix has its own commits, and a stacked split would cost Michael a second PR, a
-   retarget and another review round. To reverse: move 22/23's commits (ce377e2, 6d8575e, d7c437c)
-   to a branch stacked on this one.
+   lay in the scroll probe's check before every event (about 145, estimated 25) and in 22/23 (about
+   250, estimated 55). Options: keep one increment; or split 22/23 off. Taken: split, as the rule
+   asks: increment 1 holds every other fix with this spec and the plan and merges first; increment 2
+   holds 22/23 (the plan's Task 4 with its Step 7) on its own branch, stacked on 1 (see Increments).
+   The Mandate's increments line stays as signed. To reverse: merge increment 2's commits into
+   increment 1's branch.

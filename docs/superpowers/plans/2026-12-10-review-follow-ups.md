@@ -180,6 +180,8 @@ its Design section for the task you run; the invariant there goes in the commit 
 
 ### Task 4: Review mode waits for the written paragraph (22, 23)
 
+**Increment:** 2, on `fix/review-mode-recheck`, stacked on increment 1 (spec Decision 6).
+
 **Depends on:** none
 **Gate:** controller check
 
