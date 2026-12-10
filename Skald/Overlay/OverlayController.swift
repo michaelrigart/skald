@@ -165,9 +165,9 @@ final class OverlayController {
             cards.show([parked.card], anchor: parked.anchor, screen: parked.screen)
             cardAnchor = nil
         }
-        // Review mode waits for a recheck by the order of the snapshots it sees. The pipeline buffers only the newest
-        // snapshot, so a dropped unchecked one makes the mode fall back to its 8 s wait.
-        review.snapshot(snapshot.issues, checked: new.checked, sameField: new.field != nil && !fieldChanged)
+        // Review mode decides from the write each snapshot names, so the recheck survives the pipeline buffering only the
+        // newest snapshot; its 8 s wait is the fallback while no snapshot names the write.
+        review.snapshot(snapshot.issues, checked: new.checked, write: new.write, sameField: new.field != nil && !fieldChanged)
         if fieldChanged || snapshot.issues.isEmpty { hideUnderlines() }
         if fieldChanged || badgeState == nil { badge.hide() }
         requestRedraw()

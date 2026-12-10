@@ -1,16 +1,42 @@
 import Foundation
 
+/// The last write Skald made to the field, as the newest read of it shows: the accepted issue and whether the written
+/// paragraph has been spelled again.
+public struct WriteRecheck: Sendable, Equatable {
+    public enum State: Sendable, Equatable {
+        /// No read shows the written paragraph yet, or its check has not finished.
+        case pending
+        /// The newest read holds the written paragraph, exactly as written, and it has a result for every chunk.
+        case rechecked
+        /// No read can show the written paragraph: the focus left the field, the field could not be read, or the
+        /// newest read does not hold the paragraph as written.
+        case notRechecked
+    }
+
+    public let issue: UUID?
+    public let state: State
+
+    public init(issue: UUID?, state: State) {
+        self.issue = issue
+        self.state = state
+    }
+
+    public static let none = WriteRecheck(issue: nil, state: .notRechecked)
+}
+
 public struct IssueSnapshot: Sendable, Equatable {
     public let field: FieldID?
     public let issues: [Issue]
     /// Whether Skald is not paused, a result is in for the caret's paragraph and no model check is running for it, so an
-    /// empty list means a clean field.
+    /// empty list means a clean field. False too while the field's last write is `pending`.
     public let checked: Bool
+    public let write: WriteRecheck
 
-    public init(field: FieldID?, issues: [Issue], checked: Bool) {
+    public init(field: FieldID?, issues: [Issue], checked: Bool, write: WriteRecheck = .none) {
         self.field = field
         self.issues = issues
         self.checked = checked
+        self.write = write
     }
 }
 
@@ -44,17 +70,33 @@ public actor CheckPipeline {
     /// The newest read of the focused field, parsed once for language detection and anchoring.
     private struct LatestRead {
         let snapshot: FieldSnapshot
+        /// The `readRevision` the read was taken at.
+        let revision: Int
         let keyed: [(ParagraphKey, Paragraph)]
         let paragraphs: [Paragraph]
         let parents: [ParagraphKey: Paragraph]
 
-        init(_ snapshot: FieldSnapshot) {
+        init(_ snapshot: FieldSnapshot, revision: Int) {
             let keyed = ParagraphKeys.keyed(snapshot)
             self.snapshot = snapshot
+            self.revision = revision
             self.keyed = keyed
             paragraphs = keyed.map(\.1)
             parents = ParagraphKeys.parents(keyed)
         }
+    }
+
+    /// What `accept` knows of a write that Skald made: nothing from a read.
+    private struct LastWrite {
+        let issue: UUID
+        let field: FieldID
+        let focusGeneration: Int
+        /// The written paragraph's offset in the field, which the write does not move.
+        let offset: Int
+        /// The written paragraph's text after the write.
+        let text: String
+        /// The `readRevision` after the write: only a read taken at it or later can show the write.
+        let revision: Int
     }
 
     /// A kept edit with the guesses the guard also kept over its range.
@@ -135,6 +177,14 @@ public actor CheckPipeline {
     private var currentField: FieldID?
     private var fieldLanguages = FieldLanguages()
     private var latest: LatestRead?
+    /// Raised only by a focus event, so a write that returns after the focus left its field is told from one that
+    /// returns after a settings update.
+    private var focusGeneration = 0
+    private var lastWrite: LastWrite?
+    /// The `readRevision` of the newest current read of the field that could not be read.
+    private var unreadableRevision: Int?
+    /// The `readRevision` of the read being applied: `read()` sets it just before its snapshot reaches `.revalidate`.
+    private var snapshotRevision = 0
     private var appleUnavailable: UnavailableReason?
     private var backoff = ClaudeBackoff()
     private var claudeKeyGeneration = 0
@@ -273,6 +323,7 @@ public actor CheckPipeline {
         }
         guard !edit.writeText.isEmpty else { return .failed }
         let write = edit.writeRange
+        let focus = focusGeneration
         let outcome = await access.replace(
             TextRange(location: issue.chunk.range.location + write.location, length: write.length),
             expected: issue.expected,
@@ -280,8 +331,30 @@ public actor CheckPipeline {
             in: issue.key.field
         )
         tracker.remove(id)
+        if outcome == .replaced, focus == focusGeneration, issue.key.field == currentField {
+            record(write: edit, of: issue)
+        }
         publish()
         return outcome
+    }
+
+    /// Records the write, makes the scheduler check the paragraph's old text again whenever a read shows it, after an
+    /// undo too, and reads the field.
+    private func record(write edit: Edit, of issue: Issue) {
+        let field = issue.key.field
+        send(.forget(Paragraphs.chunks(issue.parent).indices.map { issue.key.withChunk($0) }))
+        receive(.edited(field))
+        let at = issue.chunk.range.location + edit.writeRange.location - issue.parent.range.location
+        lastWrite = LastWrite(
+            issue: issue.id,
+            field: field,
+            focusGeneration: focusGeneration,
+            offset: issue.parent.range.location,
+            text: (issue.parent.text as NSString).replacingCharacters(
+                in: NSRange(location: at, length: edit.writeRange.length), with: edit.writeText
+            ),
+            revision: readRevision
+        )
     }
 
     public func ignore(_ id: UUID) {
@@ -304,6 +377,7 @@ public actor CheckPipeline {
         switch event {
         case .focused(let field):
             currentField = field
+            focusGeneration += 1
             epoch += 1
             readRevision += 1
             refreshClaudeStatus()
@@ -356,7 +430,7 @@ public actor CheckPipeline {
         case .suspendIssues(let field):
             tracker.suspend(field)
         case .revalidate(let snapshot):
-            let read = LatestRead(snapshot)
+            let read = LatestRead(snapshot, revision: snapshotRevision)
             latest = read
             refreshClaudeStatus()
             detections.prune(keeping: Set(read.paragraphs.map(\.text)).union([snapshot.text]))
@@ -409,7 +483,12 @@ public actor CheckPipeline {
         readsInFlight += 1
         let snapshot = await access.snapshot(of: field)
         readsInFlight -= 1
-        guard let snapshot, revision == readRevision else { return }
+        guard revision == readRevision else { return }
+        guard let snapshot else {
+            unreadableRevision = revision
+            return publish()
+        }
+        snapshotRevision = revision
         send(.snapshot(snapshot))
     }
 
@@ -423,6 +502,7 @@ public actor CheckPipeline {
         track(id) { pipeline in
             await pipeline.spell(key, chunk: chunk, language: language, epoch: epoch, id: id)
             if pipeline.spellingJobs[key] == id { pipeline.spellingJobs[key] = nil }
+            pipeline.publish()
         }
     }
 
@@ -756,11 +836,45 @@ public actor CheckPipeline {
         return tracker.hasResults(for: keys, in: field) && !modelJobs.values.contains { keys.contains($0.key) }
     }
 
+    /// The last write's state, decided from the current state alone: the newest read of its field and the checks of
+    /// the paragraph that read holds. Nothing here changes anything.
+    private func writeRecheck() -> WriteRecheck {
+        guard let write = lastWrite else { return .none }
+        return WriteRecheck(issue: write.issue, state: writeState(write))
+    }
+
+    private func writeState(_ write: LastWrite) -> WriteRecheck.State {
+        guard focusGeneration == write.focusGeneration else { return .notRechecked }
+        if let unreadable = unreadableRevision, unreadable >= write.revision, (latest?.revision ?? -1) <= unreadable {
+            return .notRechecked
+        }
+        guard let latest, latest.snapshot.field == write.field, latest.revision >= write.revision else { return .pending }
+        guard let (key, paragraph) = writtenParagraph(of: write, in: latest) else { return .notRechecked }
+        let keys = ParagraphKeys.chunkKeys(of: paragraph, key: key).map(\.0)
+        let running = keys.contains { spellingJobs[$0] != nil } || modelJobs.values.contains { keys.contains($0.key) }
+        return tracker.hasResults(for: keys, in: write.field) && !running ? .rechecked : .pending
+    }
+
+    /// The paragraph that starts at the written offset with exactly the written text, that the read holds whole and
+    /// that Skald checks: the read holds the whole field, or it is the caret's paragraph.
+    private func writtenParagraph(of write: LastWrite, in read: LatestRead) -> (ParagraphKey, Paragraph)? {
+        let snapshot = read.snapshot
+        let windowEnd = snapshot.offset + snapshot.text.utf16.count
+        let caret = Paragraphs.around(caret: snapshot.selection.location, in: read.paragraphs)
+        return read.keyed.first { _, paragraph in
+            paragraph.range.location == write.offset && paragraph.text.hasSameUTF16(as: write.text)
+                && (paragraph.range.location > snapshot.offset || snapshot.offset == 0)
+                && (paragraph.range.end < windowEnd || windowEnd == snapshot.totalLength)
+                && (snapshot.holdsWholeField || paragraph == caret)
+        }
+    }
+
     private func publish() {
         let hidden = Set(settings.hiddenKinds)
         let visible = isPaused ? [] : currentField.map { tracker.visible(in: $0).filter { !hidden.contains($0.kind) } } ?? []
-        let checked = !isPaused && (currentField.map(hasCheckedCaretParagraph) ?? false)
-        let snapshot = IssueSnapshot(field: currentField, issues: visible, checked: checked)
+        let write = writeRecheck()
+        let checked = !isPaused && write.state != .pending && (currentField.map(hasCheckedCaretParagraph) ?? false)
+        let snapshot = IssueSnapshot(field: currentField, issues: visible, checked: checked, write: write)
         guard snapshot != lastPublished else { return }
         lastPublished = snapshot
         publisher.yield(snapshot)

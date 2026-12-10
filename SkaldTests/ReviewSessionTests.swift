@@ -100,6 +100,11 @@ private final class Announcer: Announcing {
         )
     }
 
+    /// What the pipeline says about the write of `a`, the issue these tests accept.
+    private func written(_ state: WriteRecheck.State) -> WriteRecheck {
+        WriteRecheck(issue: a.id, state: state)
+    }
+
     private func tap(_ code: UInt16) {
         registrar.press(code)
         registrar.lift(code)
@@ -161,7 +166,7 @@ private final class Announcer: Announcing {
         tap(51)
         tap(123)
         #expect(shown.map(\.id) == [a.id, b.id])
-        session.snapshot([b], checked: true, sameField: true)
+        session.snapshot([b], checked: true, write: .none, sameField: true)
         tap(123)
         #expect(shown.map(\.id) == [a.id, b.id])
     }
@@ -172,9 +177,9 @@ private final class Announcer: Announcing {
         await settle()
         #expect(accepting == [a.id])
         #expect(checkingShown == 1 && announcer.said.last == "Checking…" && registrar.held.count == 6)
-        session.snapshot([], checked: false, sameField: true)
+        session.snapshot([], checked: false, write: written(.pending), sameField: true)
         #expect(session.isOpen)
-        session.snapshot([b], checked: true, sameField: true)
+        session.snapshot([b], checked: true, write: written(.rechecked), sameField: true)
         #expect(shown.map(\.id) == [a.id, b.id])
         #expect(announcer.said.last == "Grammar: word, change to wordt. 1 of 1")
         await gate.open()
@@ -184,8 +189,8 @@ private final class Announcer: Announcing {
     @Test func aRecheckThatFinishedBeforeTheOutcomeGoesOnAtOnce() async {
         session.toggle()
         tap(36)
-        session.snapshot([], checked: false, sameField: true)
-        session.snapshot([b], checked: true, sameField: true)
+        session.snapshot([], checked: false, write: written(.pending), sameField: true)
+        session.snapshot([b], checked: true, write: written(.rechecked), sameField: true)
         #expect(shown.map(\.id) == [a.id])
         await settle()
         #expect(shown.map(\.id) == [a.id, b.id] && checkingShown == 0)
@@ -256,7 +261,7 @@ private final class Announcer: Announcing {
 
     @Test func noKeyIsHeldOnceTheModeIsClosed() {
         let leaves: [(ReviewSession) -> Void] = [
-            { $0.toggle() }, { $0.snapshot([], checked: false, sameField: false) }, { $0.snapshot([], checked: true, sameField: true) },
+            { $0.toggle() }, { $0.snapshot([], checked: false, write: .none, sameField: false) }, { $0.snapshot([], checked: true, write: .none, sameField: true) },
             { $0.edited() }, { $0.left() },
         ]
         for leave in leaves {
@@ -280,7 +285,7 @@ private final class Announcer: Announcing {
     @Test func nothingIsHeldOrShownAfterTheModeEnded() {
         session.toggle()
         tap(53)
-        session.snapshot([a, b], checked: true, sameField: true)
+        session.snapshot([a, b], checked: true, write: .none, sameField: true)
         session.edited()
         session.left()
         #expect(shown.map(\.id) == [a.id] && closed == 1 && registrar.held.isEmpty)
@@ -294,9 +299,28 @@ private final class Announcer: Announcing {
         #expect(session.isOpen && registrar.held.count == 6 && checkingShown == 1)
         session.edited()
         #expect(session.isOpen)
-        session.snapshot([], checked: false, sameField: true)
-        session.snapshot([b], checked: true, sameField: true)
+        session.snapshot([], checked: false, write: written(.pending), sameField: true)
+        session.snapshot([b], checked: true, write: written(.rechecked), sameField: true)
         #expect(shown.map(\.id) == [a.id, b.id])
+    }
+
+    @Test func aWriteThatIsNotRecheckedEndsTheModeAtOnce() async {
+        session.toggle()
+        tap(36)
+        await settle()
+        session.snapshot([b], checked: false, write: written(.notRechecked), sameField: true)
+        #expect(!session.isOpen && registrar.held.isEmpty && closed == 1)
+        #expect(announcer.said.last == ReviewSession.ended)
+    }
+
+    @Test func aSnapshotNamingAnotherWriteLeavesTheWaitRunning() async {
+        session.toggle()
+        tap(36)
+        await settle()
+        session.snapshot([b], checked: true, write: WriteRecheck(issue: b.id, state: .rechecked), sameField: true)
+        #expect(session.isOpen && shown.map(\.id) == [a.id] && closed == 0)
+        await gate.open()
+        #expect(!session.isOpen && closed == 1)
     }
 
     @Test func theKeyAcceptsTheFixItself() async {
