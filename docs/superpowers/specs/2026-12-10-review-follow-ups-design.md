@@ -290,3 +290,13 @@ Test first for each fix; each test fails with its fix reverted.
    write; the case it stood for, a write that leaves no paragraph at its offset, has its test.
    Options: build it with a blank fake guess; or drop it. Taken: drop it, since it would test a
    write Skald never makes. To reverse: add the test with a blank fake guess.
+6. **Size (before the final review, 2026-12-10).** The branch holds 647 lines of non-test code
+   against the estimate of about 180, past the half-again mark that calls for a split. Most of it
+   lies in two places: the scroll probe's check before every event (about 145, estimated 25: the
+   gestures became steps so the check runs before each one, and the hit test walks up from the hit
+   element to the field), and 22/23 (about 230, estimated 55: the write's state in every snapshot,
+   Decisions 2 to 4). Options: split 22/23 into a second, stacked increment; or keep one. Taken:
+   keep one, since 647 lines is within the few hundred an increment aims for and far below the 2,000
+   ceiling, each fix has its own commits, and a stacked split would cost Michael a second PR, a
+   retarget and another review round. To reverse: move 22/23's commits (ce377e2, 6d8575e, d7c437c)
+   to a branch stacked on this one.
