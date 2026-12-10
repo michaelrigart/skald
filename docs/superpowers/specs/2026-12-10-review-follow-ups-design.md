@@ -163,8 +163,10 @@ Each fix restores one invariant, stated here and in its commit.
   overlay's per-snapshot `cards.retain` calls it.
 - **Paste notice (13).** *Every paste that lands is seen by a read or by a notice handled after its
   restore is registered.* After registering the pending restore, the writer runs
-  `fieldChanged(field)` once; a paste that this check finds in place finishes as replaced, not
-  unconfirmed, so the card never says the clipboard holds the fix after Skald restored it.
+  `fieldChanged(field)` once; a paste the field is found to show by the time that check returns, by
+  the check itself or by a notice that beat it, finishes as replaced, not unconfirmed, whatever the
+  clipboard restore found, so the card never says the clipboard holds the fix after Skald restored
+  it.
 - **Studio URL (8).** `StudioEndpoint.isConfigured` is false for a URL with a query or fragment.
 - **Eval set (9).** An empty set is a usage error, exit 2, from a helper beside
   `EvalOutputFiles.requireFresh`.
@@ -228,9 +230,10 @@ Test first for each fix; each test fails with its fix reverted.
   the field is rechecked (upgrade spec), so nothing new shows; review's hand checks before the
   first release cover it end to end.
 - Dropping out-of-window issues on a length change lowers the count in fields over 20,000 characters
-  while typing; they return when the caret brings their paragraph into the window. In such a field,
-  accepting a fix anywhere outside the caret's paragraph closes review mode (Decision 1), as does a
-  fix that leaves no paragraph where the written one started.
+  while typing; they return when the caret enters their paragraph, since a windowed read checks only
+  the caret's paragraph. In such a field, accepting a fix anywhere outside the caret's paragraph
+  closes review mode (Decision 1), as does a fix that leaves no paragraph where the written one
+  started.
 - 21 cannot be shown end to end by a unit test: Check by hand, with a Debug build.
 
 ## Increments
