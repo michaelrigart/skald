@@ -209,7 +209,9 @@ its Design section for the task you run; the invariant there goes in the commit 
   once the paragraph is checked. `anUndoAfterANotRecheckedWriteKeepsTheRestoredIssues`: a write made
   not rechecked (outside the next window, same length), then the field's text set back to before the
   write with the caret there, `receive(.edited)`, `pass()`: once checked, the restored paragraph's
-  issues are visible and stay visible across two more publishes.
+  issues are visible and stay visible across two more publishes; the same when the first read after
+  the write lands in another window and the undo comes before any read shows the corrected
+  paragraph: spelling of the restored paragraph runs again and the accepted issue is visible again.
   `anUnreadableFieldAfterTheWriteIsNotRechecked`: after the accept, the fake's snapshot answers nil
   for the write's read: `write == notRechecked`; a nil answer for a read made stale by a later event
   leaves it `pending`. `aWriteAwayFromTheCaretIsCheckedOnlyOnceItsParagraphIs`: text `"I saw teh
@@ -284,13 +286,14 @@ its Design section for the task you run; the invariant there goes in the commit 
   written text, that the read holds whole (it starts after the window's start or the window starts
   at 0, and ends before the window's end or the window ends at the field's end) and that the
   scheduler checks (the snapshot holds the whole field, or it is the caret's paragraph, found as
-  `Paragraphs.around` finds it). None: answer `.notRechecked`, and the first time, remove the
-  recorded ids (`tracker.remove` for each still present) and set `cleaned`; never anything else.
-  Found: `.rechecked` once `tracker.hasResults` holds for each of its chunk keys and no spelling or
-  model job holds one, else `.pending`. `publish` sets `write = WriteRecheck(issue:
-  lastWrite?.issue, state:)` (`.none` with no `LastWrite`), and `checked` is also false while it is
-  `.pending`. The foreground and background spelling wrappers call `publish()` after they clear
-  their job, so the last job's end is seen without another event.
+  `Paragraphs.around` finds it). None: answer `.notRechecked`, and the first time, drop the recorded
+  ids the way `apply(.revalidate)` drops issues: `tracker.remove` for each still present, then
+  `send(.forget(keys))` with their keys, so the scheduler checks that text again when a read shows
+  it; set `cleaned`; never anything else. Found: `.rechecked` once `tracker.hasResults` holds for
+  each of its chunk keys and no spelling or model job holds one, else `.pending`. `publish` sets
+  `write = WriteRecheck(issue: lastWrite?.issue, state:)` (`.none` with no `LastWrite`), and
+  `checked` is also false while it is `.pending`. The foreground and background spelling wrappers
+  call `publish()` after they clear their job, so the last job's end is seen without another event.
 - [ ] **Step 5: Implement the review side.** `ReviewMode` keeps the newest snapshot it is given
   (issues, checked, write) and the id it accepted; `suspended` and its comment go. Only a snapshot
   whose `write.issue` is the accepted id decides: `.notRechecked` closes, checked or not;
