@@ -139,11 +139,11 @@ Each fix restores one invariant, stated here and in its commit.
   accept the scheduler also forgets every chunk key of the paragraph as it was before the write, so
   that text is checked again whenever a read shows it, after an undo too; the paragraph's other
   issues follow the usual read rules (a read that covers the paragraph drops them, and one that does
-  not keeps them only while the field's length is unchanged, (2), when their ranges still hold their
-  text; Decision 3). `ReviewMode` keeps the newest snapshot it is given and, after its accept,
-  decides only from one whose write names the issue it accepted: not rechecked closes, checked or
-  not; rechecked and checked goes on along that snapshot's list; anything else waits (Decision 2).
-  Its `suspended` flag goes. The 8 s wait stays as the fallback.
+  not keeps them only while the field's length is unchanged, (2); Decision 3). `ReviewMode` keeps
+  the newest snapshot it is given and, after its accept, decides only from one whose write names the
+  issue it accepted: not rechecked closes, checked or not; rechecked and checked goes on along that
+  snapshot's list; anything else waits (Decision 2). Its `suspended` flag goes. The 8 s wait stays
+  as the fallback.
 - **Read window (2).** *A location key outside the read window survives a read only when the
   field's length is what it was at the read before.* `ParagraphKeys.isGone` takes the previous
   length; `IssueTracker` and `CheckScheduler`, its two callers, keep the last length per field.
@@ -260,5 +260,8 @@ Test first for each fix; each test fails with its fix reverted.
    drop; or drop nothing and have the scheduler forget the paragraph's old keys at the accept.
    Taken: forget at the accept. The old issues then follow the usual rules, which already drop them
    when a read covers the changed paragraph or the field's length changed (2), and otherwise keep
-   them while their ranges still hold their own text; an undo is always checked again. To reverse:
-   drop the issues in the read that shows the paragraph gone, through that read's own forget.
+   them, as any issue outside the window is kept (2). The trade-off, the same as for every
+   out-of-window issue: an edit there that keeps the field's length can leave one stale until a read
+   shows its paragraph again, and it never writes, because `replace` checks the issue's expected
+   text first. An undo is always checked again. To reverse: drop the issues in the read that shows
+   the paragraph gone, through that read's own forget.
