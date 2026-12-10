@@ -287,16 +287,19 @@ its Design section for the task you run; the invariant there goes in the commit 
   written text, that the read holds whole (it starts after the window's start or the window starts
   at 0, and ends before the window's end or the window ends at the field's end) and that the
   scheduler checks (the snapshot holds the whole field, or it is the caret's paragraph, found as
-  `Paragraphs.around` finds it). None: answer `.notRechecked`, and the first time, drop the recorded
-  ids the way `apply(.revalidate)` drops issues: `tracker.remove` for each still present, then
-  `send(.forget(keys))` with every chunk key of the paragraph before the write (the written key with
-  each chunk index of `Paragraphs.chunks(issue.parent)`, recorded in the `LastWrite` at accept), so
-  the scheduler checks that text again when a read shows it, the accepted issue's own key included;
-  set `cleaned`; never anything else. Found: `.rechecked` once `tracker.hasResults` holds for each
-  of its chunk keys and no spelling or model job holds one, else `.pending`. `publish` sets `write =
-  WriteRecheck(issue: lastWrite?.issue, state:)` (`.none` with no `LastWrite`), and `checked` is
-  also false while it is `.pending`. The foreground and background spelling wrappers call
-  `publish()` after they clear their job, so the last job's end is seen without another event.
+  `Paragraphs.around` finds it). None: `.notRechecked`. `writeState` changes nothing: it only
+  answers. The one-time drop happens in `apply(.revalidate)`, after `tracker.revalidate`: when that
+  read does not hold the written paragraph (the same test, through one shared function) and
+  `cleaned` is false, set `cleaned` first, then `tracker.remove` each recorded id still present, and
+  add every chunk key of the paragraph before the write (the written key with each chunk index of
+  `Paragraphs.chunks(issue.parent)`, recorded in the `LastWrite` at accept) to that read's `dropped`
+  keys, which `.revalidate` already sends as one `.forget`; so the scheduler checks that text again
+  when a read shows it, the accepted issue's own key included, and nothing is sent from `publish`.
+  Found: `.rechecked` once `tracker.hasResults` holds for each of its chunk keys and no spelling or
+  model job holds one, else `.pending`. `publish` sets `write = WriteRecheck(issue:
+  lastWrite?.issue, state:)` (`.none` with no `LastWrite`), and `checked` is also false while it is
+  `.pending`. The foreground and background spelling wrappers call `publish()` after they clear
+  their job, so the last job's end is seen without another event.
 - [ ] **Step 5: Implement the review side.** `ReviewMode` keeps the newest snapshot it is given
   (issues, checked, write) and the id it accepted; `suspended` and its comment go. Only a snapshot
   whose `write.issue` is the accepted id decides: `.notRechecked` closes, checked or not;
