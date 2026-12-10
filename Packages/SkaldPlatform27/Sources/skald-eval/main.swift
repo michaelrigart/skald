@@ -33,10 +33,10 @@ do throws(EvalUsageError) {
 }
 
 let cases: [EvalCase]
-do {
-    cases = try EvalScorer.loadJSONL(URL(filePath: options.set))
+do throws(EvalUsageError) {
+    cases = try EvalSet.load(URL(filePath: options.set))
 } catch {
-    stop("cannot read \(options.set): \(error)")
+    stop(error.message)
 }
 
 var session: EvalClaudeSession?
