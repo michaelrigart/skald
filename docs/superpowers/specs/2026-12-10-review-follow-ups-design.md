@@ -212,8 +212,8 @@ Test first for each fix; each test fails with its fix reverted.
   with neither spelling nor a model on for its language (Decision 4); with model checks on, the
   caret's written paragraph stays pending until its model check ends. A reroute while the written
   paragraph is spelled or model-checked, or an edit event while it is spelled: pending until the
-  next read, then rechecked; a reroute with nothing running, or a caret move, leaves a rechecked
-  write rechecked (Decision 8). A field that could not be read
+  next read, then rechecked; a reroute with no check running and no read in flight, or a caret
+  move, leaves a rechecked write rechecked (Decision 8). A field that could not be read
   before the accept, or whose nil read a successful one follows, still reaches rechecked. An undo,
   at once or after a read in another window, is spelled again; with model checks on, also when the
   model check of the old text ends after the accept. `ReviewModeTests`: a write and its recheck
@@ -341,7 +341,8 @@ Test first for each fix; each test fails with its fix reverted.
    or only while the scheduler owes the field a read that may check it again. Taken: the last. The
    scheduler owes one from an edit, a focus, a resume, a reread or a recheck until the next read. A
    caret move owes none, since what is checked stays checked: holding the write for it would take the
-   tick off the badge at every caret move. A reroute that drops nothing schedules no read, so waiting
-   for one would leave the write pending for good. A field that cannot be read ends as not rechecked,
+   tick off the badge at every caret move. A reroute that finds no check running and no read in
+   flight schedules none, so waiting for one would leave the write pending for good; one that finds
+   only a read in flight takes it again, and the write waits for that. A field that cannot be read ends as not rechecked,
    whatever read is owed. A pause ends review itself and holds the rest: while it lasts nothing is
    checked, and a resume owes the field a read. To reverse: decide from the checks running or queued alone, as in Decision 4.
