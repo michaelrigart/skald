@@ -61,23 +61,27 @@ its Design section for the task you run; the invariant there goes in the commit 
 
 **Interfaces:**
 - Produces: `PasteboardSwap.init(_ pasteboard: NSPasteboard = .general, read: (NSPasteboardItem,
-  NSPasteboard.PasteboardType) -> Data? = { $0.data(forType: $1) })`;
-  `public nonisolated static let neverReplayedTypes: Set<NSPasteboard.PasteboardType>` (the two
-  types `org.nspasteboard.TransientType`, `org.nspasteboard.ConcealedType`, now public and typed).
+  NSPasteboard.PasteboardType) -> Data? = { $0.data(forType: $1) })`; and, because
+  `PasteboardSwap` is internal, a public `public enum ClipboardMarkers { public static let
+  neverReplayed: Set<NSPasteboard.PasteboardType> }` in `PasteboardSwap.swift` (the two types
+  `org.nspasteboard.TransientType`, `org.nspasteboard.ConcealedType`), which replaces
+  `PasteboardSwap.neverReplayedTypes`.
 
 - [ ] **Step 1: Write the failing test** `concealedOrTransientItemsAreNeverRead`, for each of the
-  two markers: a private pasteboard holding two items, one ordinary (`.string` "plain") and one
-  with the marker and `.string` "secret". Build `PasteboardSwap(pasteboard, read: counting)` where
-  `counting` records every `(item, type)` it is asked for and returns `item.data(forType:)`.
-  Expect: no recorded call for any type of the marked item; `!swap.canRestoreFaithfully`;
-  `swap.stage(stagedText) == .unrestorable`; the pasteboard still holds "secret".
-- [ ] **Step 2: Run it; expect FAIL** (the marked item's types are read).
-- [ ] **Step 3: Implement.** In `init`, for each item check `item.types` against
-  `neverReplayedTypes` first; a marked item is saved as concealed, with no data read; the others
-  read through `read`. `canRestoreFaithfully` is false when any item is concealed. If any item
-  is concealed, reading the others is unnecessary: read nothing at all.
-- [ ] **Step 4:** `SystemClipboard.privateTypes` goes; `text(from:)` uses
-  `PasteboardSwap.neverReplayedTypes`. `SystemClipboardTests` stay unchanged and pass.
+  two markers: a private pasteboard holding two items, first an ordinary one (`.string`
+  "plain"), then one with the marker and `.string` "secret". Build `PasteboardSwap(pasteboard,
+  read: counting)` where `counting` records every `(item, type)` it is asked for and returns
+  `item.data(forType:)`. Expect: the counting log is empty (no item is read at all);
+  `!swap.canRestoreFaithfully`; `swap.stage(stagedText) == .unrestorable`; the pasteboard still
+  holds "secret".
+- [ ] **Step 2: Run it; expect FAIL** (items are read before the check).
+- [ ] **Step 3: Implement.** In `init`, check every item's `types` against
+  `ClipboardMarkers.neverReplayed` first. If any item carries one, save nothing and read
+  nothing: the swap is concealed and `canRestoreFaithfully` is false. Otherwise read each item
+  through `read`, as today.
+- [ ] **Step 4:** `SystemClipboard.privateTypes` goes; `Clipboard.swift` imports `SkaldPlatform27`
+  and `text(from:)` uses `ClipboardMarkers.neverReplayed`. `SystemClipboardTests` stay unchanged
+  and pass.
 - [ ] **Step 5: Run** Platform `PasteboardSwap` and App `SkaldTests/SystemClipboardTests`; PASS.
 
 ### Task 2: The panel's policy from both apps (16)
@@ -89,15 +93,23 @@ its Design section for the task you run; the invariant there goes in the commit 
 - Modify: `Packages/SkaldCore/Sources/SkaldCore/Engines/EngineRouter.swift:46-72`
 - Modify: `Packages/SkaldCore/Sources/SkaldCore/Engines/PanelSession.swift:26,43,55,96,108,181`
 - Modify: `Skald/CompositionRoot.swift:268-322`
+- Create: `Skald/Panel/PanelPolicy.swift`
 - Test: `Packages/SkaldCore/Tests/SkaldCoreTests/EngineRouterTests.swift`,
-  `Packages/SkaldCore/Tests/SkaldCoreTests/PanelSessionTests.swift`
+  `Packages/SkaldCore/Tests/SkaldCoreTests/PanelSessionTests.swift`,
+  `SkaldTests/PanelPolicyTests.swift` (new; `mise exec -- xcodegen generate` picks it up)
 
 **Interfaces:**
 - Produces: `public struct PanelApps: Sendable, Equatable { public let frontmost: String?;
   public let captured: String?; public init(frontmost: String?, captured: String?) }` in
   `EngineRouter.swift`; `EngineRouter.panelApp(_ apps: PanelApps) -> String?`: the captured app
-  if it is `.thisMacOnly`, else the frontmost app if it is, else `captured ?? frontmost`.
-  `PanelSession.init(..., apps: PanelApps, ...)` replaces `app: String?`.
+  if it is `.thisMacOnly`, else the frontmost app if it is, else `captured ?? frontmost`;
+  `EngineRouter.isKeptOnThisMac(_ app: String?) -> Bool` (the private `keptOnThisMac`, made
+  public under that name). `PanelSession.init(..., apps: PanelApps, ...)` replaces `app: String?`.
+- Produces (app target): `struct PanelPolicy: Equatable { let apps: PanelApps; let picker:
+  [EngineKind]; let defaultEngine: EngineKind; let keptApp: String? }` with `static func
+  make(frontmost: String?, capture: SelectionCapture?, router: EngineRouter) -> PanelPolicy`:
+  `apps` from `frontmost` and `capture?.field.app`; the other three from `router.panelApp(apps)`
+  (`keptApp` is that app when `router.isKeptOnThisMac` of it, else nil).
 
 - [ ] **Step 1: Write the failing tests.** `EngineRouterTests.thePanelAppIsTheStricterOfTheTwo`
   with arguments over (frontmost mode, captured mode) in {On, This Mac only, nil app} each, plus
@@ -108,20 +120,24 @@ its Design section for the task you run; the invariant there goes in the commit 
   `PanelApps(frontmost: chat, captured: notes)`, set `chat` to This Mac only while the gated
   request waits: expect `.unavailable(.claude, .keptOnThisMac, alternatives: [.thisMac])` and one
   request. A second case sets `notes` instead, same outcome.
+  `PanelPolicyTests.theCapturedAppsPolicyReachesTheOpeningPanel`: `make(frontmost: "com.example.
+  chat", capture: <a SelectionCapture in a field of "com.example.notes">, router: <notes This Mac
+  only, Claude key present>)` gives `picker == [.thisMac]`, `defaultEngine == .thisMac`,
+  `keptApp == "com.example.notes"`; with `capture: nil` the picker offers Claude and `keptApp`
+  is nil; with chat This Mac only and notes On, `keptApp == "com.example.chat"`.
 - [ ] **Step 2: Run; expect FAIL** (no `PanelApps`; compile failure counts).
 - [ ] **Step 3: Implement** `PanelApps` and `panelApp`. `PanelSession` stores `apps` and, at each
   of its three router calls, asks `router.current` for `panelApp(apps)` and passes that app.
   The Rig in `PanelSessionTests` takes `apps:` (its existing `app:` callers become
   `PanelApps(frontmost: app, captured: nil)`).
-- [ ] **Step 4: Wire `panelHotkeyPressed`.** `let apps = PanelApps(frontmost:
-  source?.bundleIdentifier, captured: capture?.field.app)`; `let app = router.panelApp(apps)`
-  for `pickerEngines`, `panelDefault` and the notice; `PanelSession(apps: apps)`. The notice
-  shows when `settings.mode(app: app) == .thisMacOnly` and names that app: `source.localizedName`
-  when `app` is the frontmost one, else the name from
-  `NSRunningApplication.runningApplications(withBundleIdentifier: app).first?.localizedName`,
-  else `app`.
-- [ ] **Step 5: Run** Core `EngineRouterTests` and `PanelSessionTests`, and build the app
-  (`xcodebuild ... build`); PASS.
+- [ ] **Step 4: Implement `PanelPolicy` and wire `panelHotkeyPressed`** to it: `let policy =
+  PanelPolicy.make(frontmost: source?.bundleIdentifier, capture: capture, router: router)`
+  gives the picker, the default engine, `PanelSession(apps: policy.apps)` and the notice. The
+  notice names `policy.keptApp`: `source.localizedName` when it is the frontmost app, else
+  `NSRunningApplication.runningApplications(withBundleIdentifier:).first?.localizedName`, else
+  the bundle id. No other use of `source?.bundleIdentifier` for policy stays in the closure.
+- [ ] **Step 5: Run** Core `EngineRouterTests` and `PanelSessionTests`, App
+  `SkaldTests/PanelPolicyTests`; PASS.
 
 ### Task 3: The scroll probe posts only to its field (21)
 
@@ -148,9 +164,11 @@ its Design section for the task you run; the invariant there goes in the commit 
   A `ScrollTarget` method, called on `AXQueue`, builds the hit chain with
   `AXUIElementCopyElementAtPosition` on the system-wide element at the point and up to
   `maxDepth` `kAXParentAttribute` steps, and answers `ScrollDriveCheck.onTarget` with
-  `AXElement.focusedApplicationPID()`, comparing elements with `CFEqual`. `drive()` asks it
-  before the click and before each gesture; on false it logs `scroll probe: the drive left its
-  field; stopped` on `PlatformLog.probe` and returns.
+  `AXElement.focusedApplicationPID()`, comparing elements with `CFEqual`. It is asked before the
+  click and before every single scroll event: `post(_:down:at:source:)` takes an `onTarget: ()
+  async -> Bool` and checks it before each `send`, returning false at the first no. On a no,
+  the drive logs `scroll probe: the drive left its field; stopped` on `PlatformLog.probe`,
+  posts nothing more and returns.
 - [ ] **Step 4: Run** Platform `ScrollLagTraceTests`; PASS.
 
 ### Task 4: Review mode waits for the written paragraph (22, 23)
@@ -184,27 +202,41 @@ its Design section for the task you run; the invariant there goes in the commit 
   `aWriteNoReadCanShowEndsNotRechecked`: a field over the read limit (filler as in
   `IssueTrackerTests` line 292), a checked paragraph far after the caret's window, accept its
   issue, set the text, `pass()`: `write == WriteRecheck(number: 1, rechecked: false)` and no
-  issue of that paragraph is visible. Same outcome for a write whose paragraph no longer starts
-  at its offset, and for a read window that ends exactly at the written offset.
-  `aFocusChangeDropsAPendingWrite`: accept, then focus field B before the read: B's snapshot is
-  checked once B is, and `write == .none`.
+  issue of that paragraph is visible. Same outcome for a written paragraph inside the window but
+  away from the caret (spec Decision 1), for a write whose paragraph no longer starts at its
+  offset, and for a read window that ends exactly at the written offset.
+  `aWriteInTheCaretsParagraphCompletesWithNoLaterEvent`: model checks off, the written paragraph
+  is the caret's; after `pass()` and the spelling job's end, with no further event, `write ==
+  WriteRecheck(number: 1, rechecked: true)` and `checked == true`.
+  `aWriteThatReturnsAfterTheFocusLeftRecordsNothing`: hold the fake's `replace` (add a gate to
+  `FakeTextAccess` if it has none), accept in A, focus B, release: B's snapshots are checked once
+  B is, and `write == .none`. `aFocusChangeDropsAPendingWrite`: accept in A, then focus B before
+  the read: the same outcome.
 - [ ] **Step 2: Write the failing review tests** in `ReviewModeTests`:
   `aWriteAndItsRecheckMergedIntoOneSnapshotStillAdvance`: show, accept, then one
   `issuesChanged(next, checked: true, write: WriteRecheck(number: 1, rechecked: true))`, then
   `finished(.replaced)`: shows the nearest of `next`. `aWriteNotRecheckedClosesTheMode`: the
   same with `rechecked: false`: `finished(.replaced)` returns `[.close]`; and in `.awaiting`
-  such a snapshot returns `[.close]`. Existing `issuesChanged(_, checked:)` callers pass
-  `write: .none` and keep their assertions.
+  such a snapshot returns `[.close]`. Migrate the existing tests in `ReviewModeTests` and
+  `SkaldTests/ReviewSessionTests` to the new contract without weakening them: the snapshot that
+  stands for a completed recheck carries `WriteRecheck(number: n + 1, rechecked: true)`, where
+  `n` is the number before the accept; snapshots before it carry `n`. An unchecked snapshot alone
+  no longer advances anything, so a test that asserted that asserts the new rule instead.
 - [ ] **Step 3: Run Core `CheckPipelineTests` and `ReviewModeTests`; expect FAIL.**
 - [ ] **Step 4: Implement the pipeline side.** A `PendingWrite` (field, the written paragraph's
   field offset `issue.parent.range.location`, the written key, the chunk keys once found). On a
-  `.replaced` accept: record it and call `receive(.edited(field))`, which dooms reads in flight
-  and arms a read. At the first `.revalidate` of that field after it: if `latest.paragraphs` has
-  a paragraph whose `range.location` equals the offset, store its chunk keys; otherwise remove
-  every issue keyed to the written paragraph (any chunk) and finish it not rechecked. In
-  `publish`: with keys stored, finish it rechecked once `tracker.hasResults(for: keys, in:)` and
-  no spelling or model job holds one of them. Finishing raises `write.number` by one with its
-  outcome. `checked` is also false while a write is pending. `receive(.focused)` drops it.
+  `.replaced` accept, and only if `issue.key.field` is still `currentField` when `replace`
+  returns: record it and call `receive(.edited(field))`, which dooms reads in flight and arms a
+  read. At the first `.revalidate` of that field after it: if `latest.paragraphs` has a
+  paragraph whose `range.location` equals the offset and the scheduler checks it (the snapshot
+  holds the whole field, or that paragraph is the caret's, found as `Paragraphs.around` finds
+  it), store its chunk keys; otherwise remove every issue keyed to the written paragraph (any
+  chunk) and finish it not rechecked. With keys stored, finish it rechecked once
+  `tracker.hasResults(for: keys, in:)` and no spelling or model job holds one of them, checked
+  in `publish`; the foreground and background spelling wrappers call `publish()` after they
+  clear their job, so the last job's end is seen without another event. Finishing raises
+  `write.number` by one with its outcome. `checked` is also false while a write is pending.
+  `receive(.focused)` drops it.
 - [ ] **Step 5: Implement the review side.** `ReviewMode` keeps the last `write` it saw and the
   number at accept; `suspended` and its comment go. In `.applying`, a checked snapshot with a
   higher number stores its outcome (the issues if rechecked, else a close); `finished(.replaced)`
@@ -338,15 +370,18 @@ its Design section for the task you run; the invariant there goes in the commit 
 - Test: `Packages/SkaldPlatform27/Tests/SkaldPlatform27Tests/EvalOutputFilesTests.swift`
 
 **Interfaces:**
-- Produces: `public enum EvalSet { public static func requireCases(_ cases: [EvalCase], path:
-  String) throws(EvalUsageError) }`, message `no cases in <path>`.
+- Produces: `public enum EvalSet { public static func load(_ url: URL) throws(EvalUsageError) ->
+  [EvalCase] }`: the CLI's only way to load a set. It wraps `EvalScorer.loadJSONL`, turns a read
+  failure into `cannot read <path>: <error>` and an empty set into `no cases in <path>`.
 
 - [ ] **Step 1: Write the failing test** `anEmptySetIsAUsageError`: an empty file and a
-  whitespace-only file each load to `[]` and `requireCases` throws
-  `EvalUsageError(message: "no cases in <path>")`; one case passes.
-- [ ] **Step 2: Run; expect FAIL.**
-- [ ] **Step 3: Implement**, and call it in `main.swift` after loading, `stop(error.message)` on
-  throw (exit 2).
+  whitespace-only file each make `EvalSet.load` throw `EvalUsageError(message: "no cases in
+  <path>")`; a missing file throws a message that starts `cannot read <path>`; a file with one
+  case loads it.
+- [ ] **Step 2: Run; expect FAIL** (no `EvalSet`).
+- [ ] **Step 3: Implement**, and replace `main.swift`'s own `EvalScorer.loadJSONL` call with
+  `EvalSet.load`, `stop(error.message)` on throw (exit 2). `rg -n loadJSONL
+  Packages/SkaldPlatform27/Sources/skald-eval` then finds nothing.
 - [ ] **Step 4: Run** Platform `EvalOutputFilesTests`; PASS.
 
 ### Task 11: The README's summary line (20)
@@ -359,14 +394,25 @@ its Design section for the task you run; the invariant there goes in the commit 
 
 - [ ] **Step 1:** The summary sentence says Skald checks on your Mac unless you turn on Claude for
   Dutch and French. Keep the paragraph's other wording.
-- [ ] **Step 2:** `rg -n 'runs on your Mac' README.md` finds no unqualified claim.
+- [ ] **Step 2:** Check across line breaks: `rg -U -c 'runs on your\s+Mac\.' README.md` finds
+  nothing (it finds the claim on `main`), and `awk 'NR>=3 && NR<=6' README.md | rg -c Claude`
+  finds the opt-in in the summary paragraph.
 
 ## After the last task
 
-- The controller runs the full suite (Core, Platform, App, script tests) and actionlint, then
-  the Debug build check below, then the final whole-branch review.
-- Debug build check (the `run` step): `xcodebuild -project Skald.xcodeproj -scheme Skald
-  -configuration Debug -derivedDataPath build/dd.noindex CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=
-  -quiet build` succeeds. Running the app needs Michael's Accessibility grant, so the scroll
-  probe check (spec Done when 4) is his, in the PR's Check by hand.
-- The last commit sets the spec's `**Status:** Implemented` with the PR.
+1. The controller runs the full suite (Core, Platform, App, script tests) and actionlint, and
+   the Debug build check: `xcodebuild -project Skald.xcodeproj -scheme Skald -configuration Debug
+   -derivedDataPath build/dd.noindex CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= -quiet build`.
+   Running the app needs Michael's Accessibility grant, so the scroll probe look (spec Done
+   when 4) is his, in the PR's Check by hand.
+2. `change-facts origin/main...HEAD` into the ledger; the final whole-branch review on
+   `sp-architect`; its fixes; Codex's pre-merge review of the range
+   `origin/main...fix/merged-range-review-followups` until it approves.
+3. Push; open the PR ready for review, `--assignee @me`, `--base main`. The body has `## What`,
+   `## Why`, `## How to verify`, then the triage table of all 25 findings (verdict, and the
+   commit for each fix), the rulings on 6 and 25 and on the findings that do not hold, then
+   `merge-state`'s stdout, `Decisions made without you` (the spec's section) and `After merge`.
+4. The last commit sets the spec's `**Status:** Implemented` with the PR's link. On that head:
+   the full suite and actionlint again, a fresh Codex pre-merge round, then `merge-state` with
+   `--spec`, `--boundary` for the panel policy, the clipboard and the probe's posted input,
+   `--check` for the probe look and for the decisions; push and replace the body's merge state.
