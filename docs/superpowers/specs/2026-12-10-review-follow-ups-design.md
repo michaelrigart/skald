@@ -123,11 +123,14 @@ Each fix restores one invariant, stated here and in its commit.
   once the written paragraph is rechecked, and never on a list that lacks it, whatever snapshots
   the stream drops.* On a `.replaced` accept the pipeline records a pending write: the field, the
   written paragraph's field offset, and the read count then. While it is pending, `checked` is
-  false. A later read of that field ends it in one of two ways. If the read's window covers the
-  offset, the write is rechecked once the paragraph there has a spelling result for every chunk
-  and no check running. If it does not (a field over the read limit, written far from the
-  caret), nothing there can be checked: the pipeline drops the issues still keyed to the written
-  paragraph, whose text they no longer match, and ends the write as not rechecked. Either way
+  false. A later read of that field ends it in one of two ways. If the read covers the offset (it
+  holds the whole field, or its window contains the offset, its end included), the write is
+  rechecked once the paragraph there, found as the caret's paragraph is found, has a spelling
+  result for every chunk and no check running; with no paragraph there (the write emptied the
+  field's last one), it is rechecked at that read. If the read does not cover the offset (a field
+  over the read limit, written far from the caret), nothing there can be checked: the pipeline
+  drops the issues still keyed to the written paragraph, whose text they no longer match, and
+  ends the write as not rechecked. Either way
   `IssueSnapshot.write` records it: a number that only rises, and whether it was rechecked. A
   focus change drops the pending write. `ReviewMode` records the number at accept; at a checked
   snapshot with a higher one it continues if the write was rechecked and closes if it was not.
@@ -177,7 +180,8 @@ Test first for each fix; each test fails with its fix reverted.
 - 22, 23: `CheckPipelineTests`, an accept in a paragraph away from the caret with the written
   paragraph's spelling held: `checked` stays false and the write number unchanged until it is
   released, then it rises, rechecked; a windowed field written outside the next read's window:
-  the number rises at that read, not rechecked, and the written paragraph's other issues are gone.
+  the number rises at that read, not rechecked, and the written paragraph's other issues are gone;
+  a write that empties the field's last paragraph: the number rises at the next read, rechecked.
   `ReviewModeTests`: a write and its recheck merged into one checked snapshot still advance; a
   write not rechecked closes the mode.
 - 2: `IssueTrackerTests`, a windowed read, then a read of the field with text inserted before the
