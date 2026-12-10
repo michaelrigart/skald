@@ -1,4 +1,5 @@
 import AppKit
+import SkaldPlatform27
 import Testing
 @testable import Skald
 
@@ -17,6 +18,16 @@ private final class ChangingClipboard: ClipboardSource {
     }
 
     var pasteboardItems: [NSPasteboardItem]? { [item] }
+}
+
+/// Counts the requests for a promised payload.
+private final class CountingProvider: NSObject, NSPasteboardItemDataProvider {
+    private(set) var requests = 0
+
+    func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType) {
+        requests += 1
+        item.setString("a password", forType: type)
+    }
 }
 
 /// Each test writes a private named pasteboard, never the general one.
@@ -66,6 +77,21 @@ private final class ChangingClipboard: ClipboardSource {
         pasteboard.clearContents()
         pasteboard.writeObjects([first, second])
         #expect(SystemClipboard.text(from: pasteboard) == "one\ntwo")
+        pasteboard.releaseGlobally()
+    }
+
+    @Test(arguments: ClipboardMarkers.neverReplayed.sorted { $0.rawValue < $1.rawValue })
+    func aConcealedItemsPayloadIsNeverRequested(_ marker: NSPasteboard.PasteboardType) {
+        let provider = CountingProvider()
+        let plain = NSPasteboardItem()
+        plain.setString("We flew to teh office", forType: .string)
+        let protected = NSPasteboardItem()
+        protected.setData(Data(), forType: marker)
+        protected.setDataProvider(provider, forTypes: [.string])
+        pasteboard.clearContents()
+        pasteboard.writeObjects([plain, protected])
+        #expect(SystemClipboard.text(from: pasteboard) == nil)
+        #expect(provider.requests == 0)
         pasteboard.releaseGlobally()
     }
 
