@@ -141,6 +141,9 @@ its Design section for the task you run; the invariant there goes in the commit 
 
 ### Task 3: The scroll probe posts only to its field (21)
 
+> Superseded in part by the final review: the check runs before every event and `onTarget` also
+> takes the cursor and the posting point (spec, Design 21).
+
 **Depends on:** none
 **Gate:** task review (input posted to another app)
 
@@ -370,6 +373,9 @@ its Design section for the task you run; the invariant there goes in the commit 
 
 ### Task 6: A failure under an earlier Claude key never counts (18)
 
+> Superseded in part by the final review: a success under an earlier key keeps its result, without
+> counting for the backoff or the status (spec, Design 18).
+
 **Depends on:** none (it shares `CheckPipeline.swift` with Task 4, which increment 2 stacks on top of it)
 **Gate:** controller check
 
@@ -418,6 +424,9 @@ its Design section for the task you run; the invariant there goes in the commit 
 - [ ] **Step 4: Run** App `SkaldTests/CardOutcomeTests`; PASS.
 
 ### Task 8: A late paste notice still restores the clipboard (13)
+
+> Superseded in part by the final review: a paste the field is found to show by the time the
+> writer's check returns finishes replaced, not unconfirmed (spec, Design 13).
 
 **Depends on:** none
 **Gate:** controller check
