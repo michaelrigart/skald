@@ -135,14 +135,15 @@ Each fix restores one invariant, stated here and in its commit.
   every chunk and no check running. *Not rechecked* when the focus left the field since the write,
   the field could not be read after it, or the read does not hold the written paragraph (the offset
   lies outside the window or at its end, the window cuts it, it is away from the caret in a field
-  over the read limit, its text or position changed, or the write left no paragraph there); in that
-  last case the pipeline drops, once, the issues the written paragraph had at the accept, the way a
-  read drops issues, and the scheduler forgets every chunk key of the paragraph as it was before the
-  write, the accepted issue's included, so that text is checked again when a read shows it, and
-  issues found later for the same text (after an undo) stay. `ReviewMode` keeps the newest snapshot
-  it is given and, after its accept, decides only from one whose write names the issue it accepted:
-  not rechecked closes, checked or not; rechecked and checked goes on along that snapshot's list;
-  anything else waits (Decision 2). Its `suspended` flag goes. The 8 s wait stays as the fallback.
+  over the read limit, its text or position changed, or the write left no paragraph there). At the
+  accept the scheduler also forgets every chunk key of the paragraph as it was before the write, so
+  that text is checked again whenever a read shows it, after an undo too; the paragraph's other
+  issues follow the usual read rules (a read that covers the paragraph drops them, and one that does
+  not keeps them only while the field's length is unchanged, (2), when their ranges still hold their
+  text; Decision 3). `ReviewMode` keeps the newest snapshot it is given and, after its accept,
+  decides only from one whose write names the issue it accepted: not rechecked closes, checked or
+  not; rechecked and checked goes on along that snapshot's list; anything else waits (Decision 2).
+  Its `suspended` flag goes. The 8 s wait stays as the fallback.
 - **Read window (2).** *A location key outside the read window survives a read only when the
   field's length is what it was at the read before.* `ParagraphKeys.isGone` takes the previous
   length; `IssueTracker` and `CheckScheduler`, its two callers, keep the last length per field.
@@ -187,12 +188,13 @@ Test first for each fix; each test fails with its fix reverted.
   element inside the field; another element of the same pid; an element of another pid.
 - 22, 23: `CheckPipelineTests`, an accept in a paragraph away from the caret with the written
   paragraph's spelling held: `checked` stays false and the write pending until it is released, then
-  it is rechecked; a windowed field written outside the next read's window: not rechecked, and the
-  written paragraph's other issues are gone; not rechecked too for a window that ends exactly at the
-  written offset or cuts the paragraph, a line inserted before it, an edit of it, a focus round
-  trip, and a write that empties the field's last paragraph. `ReviewModeTests`: a write and its
-  recheck merged into one checked snapshot still advance; a write not rechecked closes the mode,
-  also in an unchecked snapshot; a snapshot naming another issue's write is never used.
+  it is rechecked; a windowed field written outside the next read's window: not rechecked; not
+  rechecked too for a window that ends exactly at the written offset or cuts the paragraph, a line
+  inserted before it, an edit of it, a focus round trip, and a write that empties the field's last
+  paragraph. An undo, at once or after a read in another window, is spelled again.
+  `ReviewModeTests`: a write and its recheck merged into one checked snapshot still advance; a write
+  not rechecked closes the mode, also in an unchecked snapshot; a snapshot naming another issue's
+  write is never used.
 - 2: `IssueTrackerTests`, a windowed read, then a read of the field with text inserted before the
   window: the out-of-window issue is dropped.
 - 18: `ClaudeTypingTests`, a request held by its engine, `resetClaude`, then a key-rejected
@@ -233,13 +235,13 @@ Test first for each fix; each test fails with its fix reverted.
 
 1. **A written paragraph Skald will not spell (plan review, 2026-12-10).** In a field over the read
    limit, the scheduler spells only the caret's paragraph (`CheckScheduler.queuedChunks` returns
-   nothing for a windowed read), so a write to another paragraph in the window would never get
-   its recheck, and review would wait out the 8 s fallback as the signed design read. Options:
-   wait out the 8 s; queue spelling for the written paragraph in a windowed read; end the write
-   as not rechecked at that read. Taken: end it as not rechecked, so review closes at once, as
-   for a write outside the window, and the paragraph's stale issues go. It changes no other
-   behaviour and adds no spelling work. To reverse: queue a background spelling job for the
-   written key in a windowed read and keep the write pending until it ends.
+   nothing for a windowed read), so a write to another paragraph in the window would never get its
+   recheck, and review would wait out the 8 s fallback as the signed design read. Options: wait out
+   the 8 s; queue spelling for the written paragraph in a windowed read; end the write as not
+   rechecked at that read. Taken: end it as not rechecked, so review closes at once, as for a write
+   outside the window, and the paragraph's old issues follow the usual read rules (Decision 3). It
+   changes no other behaviour and adds no spelling work. To reverse: queue a background spelling job
+   for the written key in a windowed read and keep the write pending until it ends.
 2. **Later reads, edits and focus changes while a write is open (plan and spec review,
    2026-12-10).** The signed design ended the write at the first read after it, found the written
    paragraph by its offset alone, and had review compare a rising write number with the one it saw
@@ -251,3 +253,12 @@ Test first for each fix; each test fails with its fix reverted.
    read shows it; the paragraph must start at the written offset with exactly the written text;
    anything else is not rechecked, so review closes rather than guess. To reverse: end the write at
    the first read after it and publish a rising number with its outcome, as signed.
+3. **The written paragraph's old issues (spec review, 2026-12-10).** The signed design dropped the
+   issues still keyed to the written paragraph when no read could recheck it. Five review rounds
+   then found that drop working against the scheduler: removing issues without their keys, keys
+   forgotten too late for an undo, a forget sent from inside a publish. Options: keep patching the
+   drop; or drop nothing and have the scheduler forget the paragraph's old keys at the accept.
+   Taken: forget at the accept. The old issues then follow the usual rules, which already drop them
+   when a read covers the changed paragraph or the field's length changed (2), and otherwise keep
+   them while their ranges still hold their own text; an undo is always checked again. To reverse:
+   drop the issues in the read that shows the paragraph gone, through that read's own forget.
