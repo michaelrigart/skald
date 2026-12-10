@@ -346,6 +346,20 @@ its Design section for the task you run; the invariant there goes in the commit 
   `unreadableRevision != nil`): `aNilReadBeforeTheAcceptDecidesNothing` (a nil read, then the
   accept: `pending` at once, before the read timer fires, then `rechecked`) and
   `aSuccessfulReadAfterANilOneDecides` (accept, nil read, a successful read: `rechecked`).
+- [ ] **Step 8: A recheck cut short (spec Decision 8).** Test first, in `CheckPipelineTests`, each
+  with a write in the caret's paragraph whose read after the write has happened.
+  `aRerouteWhileTheWrittenParagraphIsSpelledKeepsItPending`: model checks off, its spelling held;
+  `update` with the same settings, release, drain: `pending` and not checked, then `pass()`:
+  `rechecked` and checked. `aRerouteDuringTheWrittenParagraphsModelCheckKeepsItPending`: model
+  checks on, the model engine held; the same `update`: `pending`, then `pass()` and the model's
+  answer: `rechecked`. `aLateEditNoticeKeepsTheWritePending`: spelling held, `receive(.edited)` with
+  the text unchanged, release, drain: `pending`, then `pass()`: `rechecked`.
+  `aWriteStaysRecheckedWhenNoReadIsOwed`: a rechecked write, then `update` with the same settings
+  and nothing running, then `receive(.caretMoved)`: `rechecked` and checked each time (passes
+  before the fix; fails when the rule is "any newer read"). Code: `CheckScheduler` keeps whether it
+  `owesRead`: true from an edit of the current field, a focus on a field, a resume, a reread and a
+  recheck, false from `check(_:)` and a pause; `writeState` is `.pending` for a paragraph the read
+  holds while `scheduler.owesRead`.
 
 ### Task 5: Out-of-window issues after a length change (2)
 
