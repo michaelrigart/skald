@@ -306,10 +306,14 @@ its Design section for the task you run; the invariant there goes in the commit 
 - [ ] **Step 7: Review fix round.** Test first, each test failing with its fix reverted. (a)
   Decision 4: first, publish only between events: a private `applying` depth raised around `send`'s
   effect loop; `publish()` returns while it is above zero, and the outermost `send` publishes after
-  its loop. Test `aReadIsPublishedOnlyWithItsChecksStarted`: collect every published snapshot; a
-  caret paragraph with two issues, accept one, `pass()` until the read after the write: no published
-  snapshot names the write `notRechecked` (the read drops the other old issue, whose forget
-  published before the spelling job started). Then `CheckScheduler.isChecking(_ keys:
+  its loop. Test `aReadIsPublishedOnlyWithItsChecksStarted`, model checks on: first check the
+  corrected text once with a model answer the guard discards, so its model check is remembered and
+  none runs for it later; then a caret paragraph with two issues, accept one so that the paragraph
+  reads as that corrected text, `pass()` until the read after the write. Observe every publish
+  through an internal `observePublishes(_ observer: @escaping @Sendable (IssueSnapshot) -> Void)` on
+  the pipeline (nil in the app), not the newest-only stream: no observed snapshot names the write
+  `notRechecked` (the read drops the other old issue, whose forget published before the spelling job
+  started); without the `applying` guard one does. Then `CheckScheduler.isChecking(_ keys:
   [ParagraphKey]) -> Bool`, true when one of the keys is the running model check's, in the model
   queue, the running background spelling's, or in the background queue. In `writeState`, once the
   read holds the written paragraph: `.pending` while a spelling or model job of the pipeline holds
