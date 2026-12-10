@@ -160,8 +160,7 @@ final class OverlayController {
             sameField: new.field != nil && !fieldChanged, paused: paused
         )
         snapshot = IssueSnapshot(field: new.field, issues: OverlayGeometry.distinct(new.issues), checked: new.checked)
-        let visible = Set(snapshot.issues.map(\.id))
-        cards.retain { $0.survives(visible: visible, in: new.field) }
+        cards.retain { $0.received(snapshot.issues, in: new.field) }
         if let parked = parking.received(snapshot), !cards.isOpen {
             cards.show([parked.card], anchor: parked.anchor, screen: parked.screen)
             cardAnchor = nil
