@@ -304,26 +304,35 @@ its Design section for the task you run; the invariant there goes in the commit 
 - [ ] **Step 6: Run** Core `CheckPipelineTests`, `ReviewModeTests`, `IssueTrackerTests`, and App
   `SkaldTests/ReviewSessionTests`; PASS.
 - [ ] **Step 7: Review fix round.** Test first, each test failing with its fix reverted. (a)
-  Decision 4: `CheckScheduler.isChecking(_ keys: [ParagraphKey]) -> Bool`, true when one of the keys
-  is the running model check's, in the model queue, the running background spelling's, or in the
-  background queue. In `writeState`, once the read holds the written paragraph: `.pending` while a
-  spelling or model job of the pipeline holds one of its chunk keys or `scheduler.isChecking(keys)`;
-  else `.rechecked` when `tracker.hasResults(for: keys, in:)`, else `.notRechecked`. Tests:
+  Decision 4: first, publish only between events: a private `applying` depth raised around `send`'s
+  effect loop; `publish()` returns while it is above zero, and the outermost `send` publishes after
+  its loop. Test `aReadIsPublishedOnlyWithItsChecksStarted`: collect every published snapshot; a
+  caret paragraph with two issues, accept one, `pass()` until the read after the write: no published
+  snapshot names the write `notRechecked` (the read drops the other old issue, whose forget
+  published before the spelling job started). Then `CheckScheduler.isChecking(_ keys:
+  [ParagraphKey]) -> Bool`, true when one of the keys is the running model check's, in the model
+  queue, the running background spelling's, or in the background queue. In `writeState`, once the
+  read holds the written paragraph: `.pending` while a spelling or model job of the pipeline holds
+  one of its chunk keys or `scheduler.isChecking(keys)`; else `.rechecked` when
+  `tracker.hasResults(for: keys, in:)`, else `.notRechecked`. Tests:
   `aWrittenParagraphInALanguageSkaldDoesNotSpellIsNotRechecked`: a whole field, the caret's
   paragraph in English and another in Dutch with an issue; accept the Dutch issue, then turn the
   Dutch typing check off with `update` before the read after the write: `write == notRechecked`,
   `checked == true`; `aWrittenCaretParagraphNoCheckReachesIsNotRechecked`: the caret's paragraph in
   Dutch, with its typing check turned off the same way and no Claude: `notRechecked`;
   `aWrittenCaretParagraphWaitsForItsModelCheck`: English, model checks on, the model engine gated:
-  `pending` after spelling ends, `rechecked` once the gate opens. Revert check: without
-  `isChecking`, the model-gated test reads `notRechecked` while the gate is shut. (b)
-  `CheckScheduler`: a `.forget` naming the running model job's key makes its `.modelFinished` leave
-  `modelChecked` as it is. Tests: in `CheckSchedulerTests`, forget during a model job, finish it,
-  then a snapshot of that text queues its model check again; in `CheckPipelineTests`,
-  `anUndoIsModelCheckedAgain` with model checks on and the old text's model job held across the
-  accept. (c) Coverage for the nil-read rule as it stands, which no test pins (they pass today and
-  must fail when the rule is made sticky, `unreadableRevision != nil`):
-  `aNilReadBeforeTheAcceptDecidesNothing` (a nil read, then the accept: `rechecked`) and
+  `pending` after spelling ends, `rechecked` once the gate opens.
+  `aWrittenParagraphQueuedBehindAnotherWaits`: a whole field, the written paragraph above the
+  caret's, a nearer paragraph below it that the write's read shows edited, with that edit's spelling
+  held: `pending` while the written paragraph is queued behind it with no job, `rechecked` once it
+  is released; without `isChecking` it reads `notRechecked`. (b) `CheckScheduler`: a `.forget`
+  naming the running model job's key makes its `.modelFinished` leave `modelChecked` as it is.
+  Tests: in `CheckSchedulerTests`, forget during a model job, finish it, then a snapshot of that
+  text queues its model check again; in `CheckPipelineTests`, `anUndoIsModelCheckedAgain` with model
+  checks on and the old text's model job held across the accept. (c) Coverage for the nil-read rule
+  as it stands, which no test pins (they pass today and must fail when the rule is made sticky,
+  `unreadableRevision != nil`): `aNilReadBeforeTheAcceptDecidesNothing` (a nil read, then the
+  accept: `pending` at once, before the read timer fires, then `rechecked`) and
   `aSuccessfulReadAfterANilOneDecides` (accept, nil read, a successful read: `rechecked`).
 
 ### Task 5: Out-of-window issues after a length change (2)

@@ -125,27 +125,29 @@ Each fix restores one invariant, stated here and in its commit.
   issue's id, the field, the focus generation, the written paragraph's field offset, the exact text
   Skald left there, and the read count then. A write that returns after the focus left its field
   records nothing. Every snapshot carries `IssueSnapshot.write`: that issue's id and the write's
-  state, decided again at every publish from the newest read of the field. *Pending* while no read
-  taken after the write exists, or while that read holds the written paragraph and Skald has a check
-  of it running or queued; `checked` is false while it is pending. The read holds the written
-  paragraph when it has a paragraph that starts exactly at the written offset with exactly the
-  written text, holds it whole (a line break or the field's start before it, and a line break or the
-  field's end after it, inside the window), and Skald checks it (the read holds the whole field, or
-  it is the caret's paragraph; Decision 1). *Rechecked* when it does, no check of it is running or
-  queued, and it has a result for every chunk. *Not rechecked* when the focus left the field since
-  the write, the field could not be read after it, or the read does not hold the written paragraph
-  (the offset lies outside the window or at its end, the window cuts it, it is away from the caret
-  in a field over the read limit, its text or position changed, or the write left no paragraph
-  there), or Skald has finished with the paragraph without a result for every chunk (its language
-  not checked there or not detected, or a model answer discarded; Decision 4). At the accept the
-  scheduler also forgets every chunk key of the paragraph as it was before the write, so that text
-  is spelled and model-checked again whenever a read shows it, after an undo too, even when a check
-  of it that started before the accept ends after it; the paragraph's other issues follow the usual
-  read rules (a read that covers the paragraph drops them, and one that does not keeps them only
-  while the field's length is unchanged, (2); Decision 3). `ReviewMode` keeps the newest snapshot it
-  is given and, after its accept, decides only from one whose write names the issue it accepted: not
-  rechecked closes, checked or not; rechecked and checked goes on along that snapshot's list;
-  anything else waits (Decision 2). Its `suspended` flag goes. The 8 s wait stays as the fallback.
+  state, decided again at every publish from the newest read of the field; the pipeline publishes
+  only once all of an event's effects are applied, so no snapshot shows a read whose checks are not
+  yet started. *Pending* while no read taken after the write exists, or while that read holds the
+  written paragraph and Skald has a check of it running or queued; `checked` is false while it is
+  pending. The read holds the written paragraph when it has a paragraph that starts exactly at the
+  written offset with exactly the written text, holds it whole (a line break or the field's start
+  before it, and a line break or the field's end after it, inside the window), and Skald checks it
+  (the read holds the whole field, or it is the caret's paragraph; Decision 1). *Rechecked* when it
+  does, no check of it is running or queued, and it has a result for every chunk. *Not rechecked*
+  when the focus left the field since the write, the field could not be read after it, or the read
+  does not hold the written paragraph (the offset lies outside the window or at its end, the window
+  cuts it, it is away from the caret in a field over the read limit, its text or position changed,
+  or the write left no paragraph there), or Skald has finished with the paragraph without a result
+  for every chunk (its language not checked there or not detected, or a model answer discarded;
+  Decision 4). At the accept the scheduler also forgets every chunk key of the paragraph as it was
+  before the write, so that text is spelled and model-checked again whenever a read shows it, after
+  an undo too, even when a check of it that started before the accept ends after it; the paragraph's
+  other issues follow the usual read rules (a read that covers the paragraph drops them, and one
+  that does not keeps them only while the field's length is unchanged, (2); Decision 3).
+  `ReviewMode` keeps the newest snapshot it is given and, after its accept, decides only from one
+  whose write names the issue it accepted: not rechecked closes, checked or not; rechecked and
+  checked goes on along that snapshot's list; anything else waits (Decision 2). Its `suspended` flag
+  goes. The 8 s wait stays as the fallback.
 - **Read window (2).** *A location key outside the read window survives a read only when the
   field's length is what it was at the read before.* `ParagraphKeys.isGone` takes the previous
   length; `IssueTracker` and `CheckScheduler`, its two callers, keep the last length per field.
